@@ -1,0 +1,25 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+.vs/
+TestResults/
+*.trx
+coverage/
+
+# Frontend
+node_modules/
+dist/
+playwright-report/
+test-results/
+
+# Local settings and secrets: never committed. .env.example holds the names.
+.env
+appsettings.*.local.json
+*.pem
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
