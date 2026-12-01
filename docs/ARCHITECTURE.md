@@ -1,0 +1,324 @@
+# Architecture (v1)
+
+Written before any code, to be agreed first. Later changes get a new numbered decision at the bottom rather than an edit to an old one.
+
+What the app must do is in [REQUIREMENTS.md](REQUIREMENTS.md). Threats are in [THREAT_MODEL.md](THREAT_MODEL.md), and how it's tested in [TESTING.md](TESTING.md).
+
+## Context
+
+```mermaid
+flowchart LR
+    subgraph People
+        AD[Admin]
+        RV[Reviewers]
+        AU[Auditor]
+    end
+    AD & RV & AU -->|HTTPS, browser| APP[access-review]
+    APP -->|read-only GitHub App| GH[GitHub organisation]
+    AD -->|uploads| CSV[HR export, other systems' exports]
+    CSV --> APP
+    RV -.->|removes access by hand| SYS[Real systems]
+    APP -->|next sync checks the removal| GH
+```
+
+The app reads access data. It never changes anything in GitHub or any other system (decision 4).
+
+## Components
+
+```mermaid
+flowchart LR
+    B[Browser<br/>React SPA] -->|same origin<br/>cookie + CSRF header| W
+    subgraph Container: web
+        W[ASP.NET Core<br/>API + static SPA files]
+    end
+    subgraph Container: worker
+        K[Worker<br/>jobs: sync, import, snapshot, verify]
+    end
+    W -->|app role| DB[(PostgreSQL)]
+    K -->|app role| DB
+    K -->|installation token| GH[GitHub REST API]
+    M[migrate command] -->|migrator role, at deploy only| DB
+```
+
+| Component | What it does | Built with |
+|-----------|--------------|------------|
+| `AccessReview.Web` | HTTP API under `/api/v1`, sign-in, authorization, serves the built SPA. Writes jobs for anything slow | ASP.NET Core minimal APIs, ASP.NET Core Identity, built-in OpenAPI |
+| `AccessReview.Worker` | Claims jobs from the `jobs` table and runs them: GitHub sync, CSV import, campaign snapshot, remediation verification | .NET worker service |
+| `AccessReview.Core` | Domain rules, EF Core `DbContext`, connectors, import parsing, risk hints, audit log. Shared by both hosts | EF Core 10 + Npgsql, CsvHelper |
+| `web/` | The UI: reviewer queue, admin screens, auditor views | React + TypeScript, Vite, React Router, TanStack Query and Table, Tailwind CSS, Radix primitives |
+| PostgreSQL | All state, including the job queue and audit log | PostgreSQL 18 |
+| `migrate` | Applies EF Core migrations with a separate, more powerful database role. Never run by the app at startup | EF Core migration bundle |
+
+The solution is three projects plus tests. There are no separate "application", "infrastructure" or "domain" layers, and no repository wrappers (decisions 2 and 3).
+
+## Data flow: one quarter's review
+
+```mermaid
+sequenceDiagram
+    actor A as Admin
+    actor R as Reviewer
+    actor O as System owner
+    participant W as Web API
+    participant K as Worker
+    participant D as PostgreSQL
+    participant G as GitHub
+    A->>W: POST /systems/{id}/sync
+    W->>D: insert job (sync)
+    K->>D: claim job (SKIP LOCKED)
+    K->>G: list members, owners, teams, outside collaborators
+    K->>D: upsert accounts and grants, mark missing grants removed, sync run = succeeded
+    A->>W: POST /campaigns (systems, due date)
+    W->>D: insert campaign (draft) + job (snapshot)
+    K->>D: copy every current grant into campaign_items, assign reviewers, compute hints
+    A->>W: POST /campaigns/{id}/activate
+    R->>W: GET /reviews/items
+    R->>W: PUT /campaign-items/{id}/decision (If-Match)
+    W->>D: update item + append audit event (one transaction)
+    A->>W: POST /campaigns/{id}/close
+    W->>D: status closed, remediation per revoke, audit event
+    O->>G: removes the access by hand
+    O->>W: POST /remediations/{id}/done
+    A->>W: POST /systems/{id}/sync (or the scheduled one)
+    K->>D: grant gone? remediation verified with this sync run : back to open
+```
+
+## Decisions
+
+Each one records the problem, the options, the choice, what it costs, and how it's checked.
+
+**1. One organisation per install.**
+- Problem: who owns the data.
+- Options: a multi-tenant SaaS, with `org_id` on every row and query filters; or one install per company.
+- Choice: one install per company.
+- Why: the target user is handing over a map of who holds admin everywhere, which is sensitive enough that self-hosting is a feature. Single-tenant also removes a whole class of bug (one tenant reading another's data) instead of having to test for it everywhere.
+- Cost: no shared hosted demo with sign-up. Moving to multi-tenant later would mean a migration plus query filters and isolation tests.
+- Check: nothing to test; noted here so nobody adds half of multi-tenancy by accident.
+
+**2. One deployable codebase, two processes.**
+- Options: microservices (sync, review, evidence); one process with background threads; or one codebase that runs as two processes.
+- Choice: web and worker as two processes from one codebase.
+- Why: syncs and snapshots can take minutes and must survive a web restart. Separate services would add network calls, versioning and distributed failures to an app with one database and a few hundred users.
+- Check: integration tests run the worker's job handlers against the same database as the API.
+
+**3. No repository layer over EF Core.**
+- Problem: how code reaches the database.
+- Options: repository and unit-of-work interfaces over EF Core; Dapper with hand-written SQL; or EF Core used directly.
+- Choice: EF Core directly, with raw SQL where EF can't express it (`FOR UPDATE SKIP LOCKED`, the audit-chain lock).
+- Why: `DbContext` already is a unit of work. A wrapper would mostly exist to be mocked, and mocked databases miss the bugs that matter here: constraints, triggers, concurrency, transactions.
+- Cost: tests need a real Postgres (Testcontainers), so they're slower: seconds, not milliseconds.
+- Check: every database-touching test runs against PostgreSQL 18 in a container.
+
+**4. Read-only connectors. People remove access, and the app checks.**
+- Options: a GitHub App with write permission that removes members after a "revoke"; or a read-only app.
+- Choice: read-only.
+- Why: a write-capable app holds a key that can remove everyone from the organisation. If that key is stolen, or a bug or a mistaken reviewer fires, the result is an outage. The audit value is in proving the removal happened, which a later read can do.
+- Cost: someone has to do the removal by hand, and verification waits for the next sync.
+- Check: a test reads the GitHub App manifest in the repo and fails if any permission other than `read` is listed. Revocation verification has its own integration tests.
+
+**5. Cookie sessions on the same origin, not JWTs in the browser.**
+- Options: JWT access tokens kept in browser storage and sent as a bearer header; a backend-for-frontend with OIDC; or an ASP.NET Core Identity cookie with the SPA served from the same origin.
+- Choice: the Identity cookie (`__Host-` prefix, `HttpOnly`, `Secure`, `SameSite=Strict`, 30-minute idle and 8-hour absolute timeout), plus an anti-forgery token sent as a header on every unsafe request.
+- Why: there is one first-party client, so JWTs would add token storage in reach of any XSS, refresh-token handling and no real revocation, and fix nothing. Disabling a user ends their sessions on the next request: the security stamp is re-validated every minute.
+- Cost: the API isn't meant for third-party clients. If one is ever needed, it gets separate tokens.
+- Check: integration tests for the missing CSRF header (400), an expired session (401), a disabled user's live session (401 within a minute), and the cookie flags.
+
+**6. Job queue in a Postgres table.**
+- Options: Amazon SQS; Hangfire; an in-memory queue in the web process; or a `jobs` table claimed with `FOR UPDATE SKIP LOCKED`.
+- Choice: the `jobs` table.
+- Why: about four job kinds, tens of jobs a day. The job is inserted in the same transaction as the change that needs it, so a campaign can never exist without its snapshot job. With SQS that needs an outbox. The in-memory queue loses jobs on restart. Hangfire works, but brings its own schema and a dashboard that needs its own authorization.
+- How it runs: each claim takes a 5-minute lease. Retries back off exponentially, up to 5 attempts, then the job is marked failed and shown to Admins. Every handler can run twice safely.
+- Cost: about 150 lines of our own code, and polling every 2 seconds. Hangfire is the fallback if this grows (scheduling, more job kinds).
+- Check: tests for two workers claiming concurrently (each job runs once), a crash before commit (the job runs again after the lease), and retries and backoff.
+
+**7. A campaign copies its data.**
+- Options: items point at live grant rows; temporal tables; or each item stores a copy of what it shows.
+- Choice: items store a copy (system, login, person name and status, entitlement, privileged, hints) plus the ids it came from.
+- Why: the auditor's question is "what did the reviewer see when they decided". Live rows change on every sync.
+- Cost: data is duplicated. That's fine at thousands of rows per quarter.
+- Check: a test changes a person and a grant after the snapshot and asserts the item didn't change.
+
+**8. Closed campaigns are frozen in the database, not just in the code.**
+- Options: check `status != closed` in the service code; or add a Postgres trigger that rejects any update to `campaign_items` (and any insert or delete) once its campaign is closed.
+- Choice: both checks, so the trigger catches a bug, a forgotten code path, or someone with app database credentials.
+- Check: a test runs a raw `UPDATE` through the app role against a closed campaign and expects an exception.
+
+**9. A hash-chained audit log, written in the same transaction as the change.**
+- Each event stores `hash = SHA-256(prev_hash || canonical JSON of the event)`. Inserts take a transaction-level advisory lock, so the chain stays a single line under concurrency.
+- The app's database role can `INSERT` and `SELECT` on `audit_events` but not `UPDATE` or `DELETE`.
+- Options: a separate log service; a ledger database (Amazon QLDB, now shut down); or S3 Object Lock.
+- Why: a log written in a second system can disagree with the database after a crash. A log in the same transaction can't.
+- Limit, stated plainly: someone with the database owner role could rewrite the whole chain consistently. That's why the evidence pack records the head hash at export time. Anchoring the head hash outside the database (S3 Object Lock) is a later step.
+- Check: chain verification tests, a test that the app role's `UPDATE` is refused, and 50 concurrent writers producing one valid chain.
+
+**10. Authorization is declared per endpoint and applied inside the query.**
+- A fallback policy requires sign-in everywhere. Every endpoint declares one of `Admin`, `AdminOrAuditor`, `Reviewer` or `Anonymous`.
+- Reviewer data is filtered in SQL (`WHERE reviewer_user_id = @me`), not loaded first and checked afterwards. Asking for someone else's item returns 404.
+- Rules that depend on the item, such as never reviewing your own access, are in one handler and run again at decision time.
+- Check: a test lists every endpoint from ASP.NET Core's endpoint data source and fails if any has no explicit policy. The access matrix test (`TESTING.md`) runs every endpoint as every role.
+
+**11. Accounts keep a stable id, and grants are soft-removed.**
+- Accounts are matched on the system's stable id: GitHub's numeric user id, or the CSV `account_id`.
+- When a sync no longer sees a grant, it sets `removed_at` and the sync run id. The row isn't deleted.
+- Only a sync that finished successfully marks removals. A failed or partial sync changes nothing.
+- Why: remediation verification needs "this grant was present, then a successful sync didn't see it".
+- Check: tests for a login rename (same account), a partial sync (no removals), and a re-added grant (the same grant comes back, history kept).
+
+**12. Risk hints are rules and one counting statistic, not a model.**
+- Options: an anomaly model (isolation forest, peer-group clustering).
+- Choice: rules, with each hint's reason shown to the reviewer.
+- Why: a 50-person company has too little data to train or validate a model, and a reviewer can't act on "anomaly score 0.83". "Rare for team" is a plain frequency within the department with a minimum group size. It catches the most common real finding: one engineer who is somehow a billing admin.
+- Cost: it misses subtler patterns. A model could be tried later on a bigger synthetic org, if it beats the rules on labelled cases.
+- Check: unit tests per hint, including the edges (department of 4, exactly 20%).
+
+**13. A plain React SPA, not Next.js.**
+- There are no public pages to render on a server, and everything sits behind sign-in.
+- The ASP.NET Core app serves the built files, so cookies, CSP and CORS stay simple: same origin, no CORS at all.
+- Cost: no server components. Code-splitting is by route.
+- Checks run in CI only (Node isn't used on the development laptop; see TESTING.md): type check, ESLint, Vitest, Playwright with axe accessibility checks.
+
+**14. Migrations are applied by a separate role at deploy, never at app startup.**
+- The app's role has no DDL rights, so SQL injection or a bug can't change the schema.
+- `migrate` runs as a one-off container with the migrator connection string.
+- Check: the integration test setup creates both roles. One test confirms the app role can't `CREATE TABLE`.
+
+**15. Ids are UUIDv7.**
+- Not sequential integers: they leak counts and invite id walking. UUIDv7 still inserts in index order, unlike v4.
+- Generated with `Guid.CreateVersion7()`.
+
+**16. Own GitHub client on `HttpClient`, not Octokit.**
+- We call five endpoints. Rate-limit handling is the part that matters: primary limits, secondary limits with `Retry-After`, and `Link` pagination. It's easier to get right and test when it's our own small code.
+- The GitHub App JWT is signed with `System.Security.Cryptography`, using a private key read from a file path, never an environment variable string.
+- Check: tests run against recorded responses, including 403 secondary-rate-limit and 401 bad-key responses.
+
+## Database schema
+
+```mermaid
+erDiagram
+    people ||--o{ people : manages
+    people ||--o| users : "is (optional)"
+    systems ||--o{ accounts : has
+    systems ||--o{ entitlements : defines
+    systems ||--o{ sync_runs : has
+    people ||--o{ accounts : "linked to"
+    accounts ||--o{ grants : holds
+    entitlements ||--o{ grants : "granted as"
+    campaigns ||--o{ campaign_items : contains
+    campaign_items ||--o| remediations : "revoke creates"
+    users ||--o{ campaign_items : reviews
+```
+
+| Table | Key columns | Constraints that matter |
+|-------|-------------|-------------------------|
+| `users` (+ Identity tables) | id, email, role (`admin`, `auditor`, `member`), disabled_at, totp enabled | Unique email (case-folded) |
+| `invitations` | id, email, role, token_hash, expires_at, used_at, created_by | Token stored only as SHA-256 |
+| `people` | id, employee_id, email, display_name, department, manager_id, status (`active`, `left`), ended_on, user_id | Unique employee_id. Manager FK. Loops refused at import |
+| `systems` | id, name, kind (`github`, `csv`), owner_user_id, github_installation_id | Unique name |
+| `sync_runs` | id, system_id, status (`running`, `succeeded`, `failed`), started_at, finished_at, counts, error | |
+| `accounts` | id, system_id, external_id, login, email, person_id, link_source (`email`, `manual`), last_login_at | Unique (system_id, external_id) |
+| `entitlements` | id, system_id, key, display_name, privileged | Unique (system_id, key) |
+| `grants` | id, account_id, entitlement_id, first_seen_sync_id, last_seen_sync_id, removed_at, removed_by_sync_id | Unique (account_id, entitlement_id) |
+| `campaigns` | id, name, status (`draft`, `active`, `closed`), due_on, system_ids, created_by, activated_at, closed_at, closed_by, close_reason | |
+| `campaign_items` | id, campaign_id, grant_id, the copied fields, hints (text[]), hint_details (jsonb), reviewer_user_id, decision (`keep`, `revoke`, `not_reviewed`), reason, decided_at, decided_by | xmin used as the concurrency token. Trigger: no change once the campaign is closed. Check: keep on a flagged item needs a reason |
+| `remediations` | id, campaign_item_id, grant_id, status (`open`, `marked_done`, `verified`), owner_user_id, due_on, marked_done_at, verified_at, verified_by_sync_id, times_reopened | One per item |
+| `audit_events` | seq (bigint identity), id, at, actor_user_id, action, target_type, target_id, data (jsonb), prev_hash, hash | App role: INSERT and SELECT only |
+| `jobs` | id, kind, payload (jsonb), status, attempts, run_after, locked_until, locked_by, last_error | Partial index on runnable jobs |
+
+All timestamps are `timestamptz` in UTC. All text from imports is length-capped on the way in.
+
+## API contract (v1)
+
+Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with a `traceId` and no stack traces. The OpenAPI document is generated from the code at `/openapi/v1.json` (Admin only outside development).
+
+| Method and path | Who | Notes |
+|-----------------|-----|-------|
+| `POST /auth/login` | anyone | Email + password. Then `POST /auth/totp` when TOTP is on. Lockout after 5 failures for 15 minutes. The same error for an unknown email and a wrong password |
+| `POST /auth/logout` · `GET /auth/me` | signed in | `me` returns id, email, role and the anti-forgery token |
+| `POST /invitations` | Admin | → 201, the link is shown once |
+| `POST /invitations/accept` | anyone with a token | Token, password. → 204 |
+| `GET /users` · `PATCH /users/{id}` | Admin | Change role or disable. An Admin can't change their own role or disable themselves |
+| `POST /people/import` | Admin | multipart `people.csv` (≤ 5 MB, ≤ 50,000 rows) → 202 + job id |
+| `GET /people` | Admin, Auditor | Paged, with filters |
+| `GET /systems` · `POST /systems` | Admin (read: Auditor too) | |
+| `POST /systems/{id}/sync` | Admin | GitHub systems → 202 + job id. 409 if a sync is already running |
+| `POST /systems/{id}/import` | Admin | CSV systems, same limits as people → 202 |
+| `GET /systems/{id}/sync-runs` | Admin, Auditor | |
+| `GET /accounts?unlinked=true` · `PUT /accounts/{id}/person` | Admin | Manual link or unlink |
+| `GET /jobs/{id}` | Admin | Status and error for the job pages |
+| `POST /campaigns` | Admin | Name, system ids, due date → 202 + campaign id. Draft until the snapshot job finishes |
+| `GET /campaigns` · `GET /campaigns/{id}` | Admin, Auditor | Progress per reviewer and per system |
+| `GET /campaigns/{id}/items` | Admin, Auditor | Paged, with filters |
+| `PUT /campaigns/{id}/items/{itemId}/reviewer` | Admin | Reason required. Self-review check |
+| `POST /campaigns/{id}/activate` | Admin | Draft → active |
+| `POST /campaigns/{id}/close` | Admin | With an optional reason (required if items are undecided). 409 if already closed |
+| `GET /reviews/items` | any member | Only my items: `?campaignId=&state=open\|decided&page=` |
+| `PUT /reviews/items/{id}/decision` | the assigned reviewer | `{ "decision": "keep" \| "revoke", "reason": "..." }` with `If-Match: <etag>` → 200 + new etag. 404 if not mine. 409 if stale or closed. 422 if the reason is missing |
+| `POST /reviews/items/bulk-keep` | the assigned reviewer | `{ "itemIds": [...] }` (≤ 200) → all or nothing. 422 names the flagged items |
+| `GET /remediations` | Admin, Auditor, owner | Owners see their own |
+| `POST /remediations/{id}/done` | the system owner | → `marked_done`. Only a sync can make it `verified` |
+| `GET /campaigns/{id}/evidence` | Admin, Auditor | Closed campaigns only → `application/zip` |
+| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | |
+| `GET /health/live` · `GET /health/ready` | anyone | No details beyond up or down |
+
+Example decision:
+
+```http
+PUT /api/v1/reviews/items/01937a6e-6b8c-7c2f-9a41-3f1d2e8b5c10/decision
+If-Match: "a1b2c3"
+X-XSRF-TOKEN: ...
+Content-Type: application/json
+
+{ "decision": "keep", "reason": "On-call for billing incidents until March" }
+```
+
+```http
+HTTP/1.1 200 OK
+ETag: "a1b2c4"
+
+{ "id": "01937a6e-...", "decision": "keep", "reason": "On-call for billing incidents until March",
+  "decidedAt": "2027-01-14T10:22:31Z", "decidedBy": "01937a5f-..." }
+```
+
+## Configuration and secrets
+
+- Settings come from `appsettings.json`, overridden by environment variables. `.env.example` lists every name with fake values.
+- Secrets in development: `dotnet user-secrets` (kept outside the repo). In containers: environment variables or mounted files.
+- The GitHub App private key is read from a file path (`GitHub__PrivateKeyPath`), never logged, never sent to the browser.
+- Two connection strings: `ConnectionStrings__App` (web, worker) and `ConnectionStrings__Migrator` (migrate only).
+- Settings are validated at startup, and the app refuses to start with any of: a missing connection string, a non-HTTPS public URL outside development, or a GitHub key file that's readable but not a valid RSA key.
+
+## Logs and health
+
+- Structured JSON logs to stdout with a request id on every line. Never logged: passwords, tokens, cookies, invitation links, the GitHub key, CSV contents. A test sends known secret values through the main flows and searches the captured logs for them.
+- `/health/live` (process up) and `/health/ready` (database reachable, migrations at the expected version).
+- Job failures and sync failures show on the Admin screen as well as in logs.
+- OpenTelemetry traces are a later step.
+
+## Deployment
+
+- `docker compose up` runs postgres, migrate, web and worker. That's the main way to run it, with seeded synthetic data.
+- Images: multi-stage builds, the ASP.NET runtime base image pinned by digest, a non-root user, a read-only root filesystem.
+- CI builds the images and scans them with Trivy.
+- A hosted demo on AWS is optional and needs approval for the cost. Options with prices go in `docs/DEPLOYMENT.md` on the deployment day. Likely a single small EC2 instance running compose, or App Runner + RDS.
+
+## Plan
+
+One plan-day per PR. Each day ends with its tests passing in CI.
+
+| Day | Work |
+|-----|------|
+| 1 | This design: requirements, architecture, threat model, testing strategy |
+| 2 | Solution scaffold (Web, Worker, Core, tests), lint and format rules, CI (build, test, Gitleaks, Semgrep), Docker Compose with Postgres |
+| 3 | Schema and first migration, the two database roles, closed-campaign trigger, Testcontainers test base |
+| 4 | Sign-in: Identity, cookie settings, CSRF, lockout, TOTP, `bootstrap-admin`, invitations |
+| 5 | Authorization policies, the endpoint inventory test, the access matrix test skeleton |
+| 6 | Audit log with hash chain and verification, the job queue and worker loop |
+| 7 | CSV parsing with limits, people import (loops, the mass-leaver guard), CSV system import |
+| 8 | GitHub App client: JWT, installation token, pagination, rate limits, recorded-response tests |
+| 9 | GitHub sync into accounts and grants, soft removal, account linking |
+| 10 | Campaigns: snapshot job, reviewer assignment, risk hints, activate |
+| 11 | Decisions: If-Match, bulk keep rules, reassignment, close, remediations |
+| 12 | Remediation verification on sync. Evidence ZIP with CSV neutralising and manifest |
+| 13 | Web: app shell, sign-in, reviewer queue (keyboard-first, phone width) |
+| 14 | Web: admin screens (systems, imports, campaigns, progress), auditor views |
+| 15 | Playwright end-to-end tests with axe, Dockerfiles, Trivy, synthetic seed data generator |
+| 16 | README with screenshots, deployment guide, case study, interview notes, test report |
