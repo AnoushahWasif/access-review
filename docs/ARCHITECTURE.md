@@ -118,7 +118,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 **5. Cookie sessions on the same origin, not JWTs in the browser.**
 - Options: JWT access tokens kept in browser storage and sent as a bearer header; a backend-for-frontend with OIDC; or an ASP.NET Core Identity cookie with the SPA served from the same origin.
 - Choice: the Identity cookie (`__Host-` prefix, `HttpOnly`, `Secure`, `SameSite=Strict`, 30-minute idle and 8-hour absolute timeout), plus an anti-forgery token sent as a header on every unsafe request.
-- Why: there is one first-party client, so JWTs would add token storage in reach of any XSS, refresh-token handling and no real revocation, and fix nothing. Disabling a user ends their sessions on the next request: the security stamp is re-validated every minute.
+- Why: there is one first-party client, so JWTs would add token storage in reach of any XSS, refresh-token handling and no real revocation, and fix nothing. Disabling a user ends their sessions within a minute: the security stamp is re-validated every minute, not at Identity's default of 30.
 - Cost: the API isn't meant for third-party clients. If one is ever needed, it gets separate tokens.
 - Check: integration tests for the missing CSRF header (400), an expired session (401), a disabled user's live session (401 within a minute), and the cookie flags.
 
@@ -140,7 +140,8 @@ Each one records the problem, the options, the choice, what it costs, and how it
 **8. Closed campaigns are frozen in the database, not just in the code.**
 - Options: check `status != closed` in the service code; or add a Postgres trigger that rejects any update to `campaign_items` (and any insert or delete) once its campaign is closed.
 - Choice: both checks, so the trigger catches a bug, a forgotten code path, or someone with app database credentials.
-- Check: a test runs a raw `UPDATE` through the app role against a closed campaign and expects an exception.
+- Order on close, in one transaction: lock the campaign row, set undecided items to `not_reviewed`, create remediations, write the audit event, and only then set the status to closed. Flipping the status first would make the trigger reject the item updates.
+- Check: a test runs a raw `UPDATE` through the app role against a closed campaign and expects an exception. Another closes a campaign with undecided items and checks they are `not_reviewed`.
 
 **9. A hash-chained audit log, written in the same transaction as the change.**
 - Each event stores `hash = SHA-256(prev_hash || canonical JSON of the event)`. Inserts take a transaction-level advisory lock, so the chain stays a single line under concurrency.
@@ -156,7 +157,8 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Rules that depend on the item, such as never reviewing your own access, are in one handler and run again at decision time.
 - Check: a test lists every endpoint from ASP.NET Core's endpoint data source and fails if any has no explicit policy. The access matrix test (`TESTING.md`) runs every endpoint as every role.
 
-**11. Accounts keep a stable id, and grants are soft-removed.**
+**11. Accounts keep a stable id, grants are soft-removed, and a CSV upload is a sync.**
+- A CSV upload creates a `sync_run` for its system, just like a GitHub fetch. Everything below (removals, staleness, remediation verification) then works the same for both kinds of system.
 - Accounts are matched on the system's stable id: GitHub's numeric user id, or the CSV `account_id`.
 - When a sync no longer sees a grant, it sets `removed_at` and the sync run id. The row isn't deleted.
 - Only a sync that finished successfully marks removals. A failed or partial sync changes nothing.
@@ -213,7 +215,7 @@ erDiagram
 | `invitations` | id, email, role, token_hash, expires_at, used_at, created_by | Token stored only as SHA-256 |
 | `people` | id, employee_id, email, display_name, department, manager_id, status (`active`, `left`), ended_on, user_id | Unique employee_id. Manager FK. Loops refused at import |
 | `systems` | id, name, kind (`github`, `csv`), owner_user_id, github_installation_id | Unique name |
-| `sync_runs` | id, system_id, status (`running`, `succeeded`, `failed`), started_at, finished_at, counts, error | |
+| `sync_runs` | id, system_id, source (`github_fetch`, `csv_upload`), status (`running`, `succeeded`, `failed`), started_at, finished_at, counts, error, uploaded_file_sha256 | At most one `running` per system (partial unique index) |
 | `accounts` | id, system_id, external_id, login, email, person_id, link_source (`email`, `manual`), last_login_at | Unique (system_id, external_id) |
 | `entitlements` | id, system_id, key, display_name, privileged | Unique (system_id, key) |
 | `grants` | id, account_id, entitlement_id, first_seen_sync_id, last_seen_sync_id, removed_at, removed_by_sync_id | Unique (account_id, entitlement_id) |

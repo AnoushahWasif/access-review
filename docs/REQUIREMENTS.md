@@ -62,6 +62,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 **S5. Import a CSV system.** As an Admin, I create a system (say "AWS IAM") and upload its export (`account_id, login, email, entitlement, privileged, last_login`).
 - One row per grant. Duplicate rows count once and are reported.
 - Same validation rules and all-or-nothing behaviour as S3.
+- Each upload is a sync run of that system. Grants missing from the file are marked removed, exactly like a GitHub sync, so the staleness rule (C1) and removal checks (R2) work the same for CSV systems. A file that would remove more than 20% of the system's grants needs the confirm flag (same reason as S3).
 
 **S6. Link accounts to people.** Accounts link to people automatically by exact email match (case-insensitive). An Admin can link or unlink by hand, and manual links survive later syncs.
 - Accounts with no link show up as "unlinked", and so do accounts whose email matches two people.
@@ -96,7 +97,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 **R1. Do the removal.** As a system owner, I remove the access in the real system, then mark the remediation "done".
 - The app never removes access itself (decision 4 in `ARCHITECTURE.md`).
 
-**R2. Verify the removal.** On every sync after a remediation is marked done, the app checks the grant again.
+**R2. Verify the removal.** On every successful sync (GitHub fetch or CSV upload) of the system, the app checks the grant again for each open or done remediation.
 - Grant gone → "verified", with the sync run that proved it.
 - Grant still there → back to "open", and the remediation records that it was marked done but wasn't.
 - A remediation can't be verified by hand. Only a sync can verify it.
@@ -106,6 +107,8 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - items and decisions (CSV)
 - remediations with their verification sync (CSV)
 - the campaign's audit events (JSON Lines)
+- reviewer pace (CSV): per reviewer, the number of decisions, the shortest gap between two decisions, and the most decisions in any one minute
+- reassignments and early-close reasons, listed on their own
 - a summary (Markdown)
 - `manifest.json` with the SHA-256 of every file plus the audit-chain head hash at export time
 

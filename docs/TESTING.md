@@ -46,9 +46,9 @@ A feature is done when its checks pass in CI. Story ids are from [REQUIREMENTS.m
 | C1 | On the seeded org, item count = grant count in scope. No item has its own person as reviewer. A stale system blocks creation and is named |
 | C2, SR6 | Matrix test passes. Bulk keep with one flagged item → 422 and no items changed |
 | SR12 | Two decisions with the same `If-Match`: one 200, one 409, the final decision is the first one |
-| C5, SR10 | Close creates exactly one remediation per revoke, also under two concurrent close requests. A raw `UPDATE` on a closed item fails at the database |
-| R2 | Revoke → mark done → sync with the grant still present → back to open, `times_reopened = 1` → sync without it → verified with that sync's id |
-| R3, SR14 | Evidence ZIP: manifest hashes match the files. A login `=HYPERLINK("x")` is exported as `'=HYPERLINK("x")` |
+| C5, SR10 | Close creates exactly one remediation per revoke, also under two concurrent close requests. Closing with undecided items marks them `not_reviewed`. A raw `UPDATE` on a closed item fails at the database |
+| R2 | Revoke → mark done → sync with the grant still present → back to open, `times_reopened = 1` → sync without it → verified with that sync's id. The same sequence for a CSV system using uploads |
+| R3, SR14 | Evidence ZIP: manifest hashes match the files. A login `=HYPERLINK("x")` is exported as `'=HYPERLINK("x")`. Reviewer pace shows 30 decisions in one minute for a seeded reviewer who made them that fast |
 | R4, SR11 | Editing, deleting or reordering any event is detected at that event. 50 concurrent writers produce a valid chain. The app role's `UPDATE` on `audit_events` is refused |
 | SR1 | 5 wrong passwords → locked. The response body is the same for unknown email, wrong password and locked account |
 | SR3 | Missing anti-forgery header → 400. Cookie flags as specified |
