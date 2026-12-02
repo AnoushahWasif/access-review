@@ -12,6 +12,8 @@ if (args is ["migrate"])
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
+builder.Services.AddAccessReviewIdentity(
+    provider => provider.GetRequiredService<IConfiguration>().GetConnectionString("App"));
 
 var app = builder.Build();
 
