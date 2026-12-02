@@ -15,7 +15,11 @@ csharp_style_var_for_built_in_types = true:suggestion
 csharp_style_var_when_type_is_apparent = true:suggestion
 dotnet_style_qualification_for_field = false:warning
 dotnet_sort_system_directives_first = true
+# Console output is English-only operator text; nothing is localised.
+dotnet_diagnostic.CA1303.severity = none
 
 [tests/**.cs]
 # xUnit only runs public test classes, but a test project is an exe, which makes CA1515 ask for internal types.
 dotnet_diagnostic.CA1515.severity = none
+# Test setup builds DDL from generated database names and random role passwords; no outside input.
+dotnet_diagnostic.CA2100.severity = none

@@ -47,7 +47,7 @@ flowchart LR
 | `AccessReview.Core` | Domain rules, EF Core `DbContext`, connectors, import parsing, risk hints, audit log. Shared by both hosts | EF Core 10 + Npgsql, CsvHelper |
 | `web/` | The UI: reviewer queue, admin screens, auditor views | React + TypeScript, Vite, React Router, TanStack Query and Table, Tailwind CSS, Radix primitives |
 | PostgreSQL | All state, including the job queue and audit log | PostgreSQL 18 |
-| `migrate` | Applies EF Core migrations with a separate, more powerful database role. Never run by the app at startup | EF Core migration bundle |
+| `migrate` | Applies the numbered SQL migrations with a separate, more powerful database role. Never run by the app at startup | `AccessReview.Web migrate` (decision 17) |
 
 The solution is three projects plus tests. There are no separate "application", "infrastructure" or "domain" layers, and no repository wrappers (decisions 2 and 3).
 
@@ -192,6 +192,14 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - The GitHub App JWT is signed with `System.Security.Cryptography`, using a private key read from a file path, never an environment variable string.
 - Check: tests run against recorded responses, including 403 secondary-rate-limit and 401 bad-key responses.
 
+**17. Hand-written SQL migrations instead of EF Core migrations (replaces the EF part of 14, day 3).**
+- Problem: most of this schema is what EF Core migrations can't express or generate: the closed-campaign triggers, role grants, partial unique indexes and check constraints. Generating EF migrations also needs the `dotnet ef` tool on a developer machine, and this project builds .NET only in CI.
+- Options: EF Core migrations with raw SQL blocks for the rest; DbUp; or numbered `.sql` files with our own small runner.
+- Choice: numbered files (`0001_initial.sql`, ...) embedded in `AccessReview.Core`, applied by `AccessReview.Web migrate`. Each file runs in its own transaction under a Postgres advisory lock, and is recorded in `schema_migrations` with its SHA-256. The runner refuses to start if an applied file was edited, or if the database has a migration this build doesn't know. DbUp would do most of this but doesn't check that applied scripts are unchanged.
+- Cost: EF Core no longer diffs the model against the schema. Mapping mistakes would show up at runtime, so a test maps every entity and reads one row of each through the app role. Scripts can't use statements that refuse to run in a transaction (`CREATE INDEX CONCURRENTLY`).
+- Still true from 14: migrations run only from the `migrate` command with the migrator connection string, never at app startup, and the app role has no DDL rights.
+- Check: runner tests for order, rerun, a failing file rolling back completely, an edited file, a database ahead of the build, and two runners at once.
+
 ## Database schema
 
 ```mermaid
@@ -309,11 +317,11 @@ One plan-day per PR. Each day ends with its tests passing in CI.
 | Day | Work |
 |-----|------|
 | 1 | This design: requirements, architecture, threat model, testing strategy |
-| 2 | Solution scaffold (Web, Worker, Core, tests), lint and format rules, CI (build, test, Gitleaks, Semgrep), Docker Compose with Postgres |
-| 3 | Schema and first migration, the two database roles, closed-campaign trigger, Testcontainers test base |
+| 2 | Solution scaffold (Web, tests), lint and format rules, CI (build, test, Gitleaks, Semgrep, NuGet audit). Core and Worker come with their first real code, Compose with the Dockerfiles |
+| 3 | Core project, SQL migration runner (decision 17), schema 0001, the two database roles, closed-campaign triggers, Testcontainers test base |
 | 4 | Sign-in: Identity, cookie settings, CSRF, lockout, TOTP, `bootstrap-admin`, invitations |
 | 5 | Authorization policies, the endpoint inventory test, the access matrix test skeleton |
-| 6 | Audit log with hash chain and verification, the job queue and worker loop |
+| 6 | Audit log with hash chain and verification, the job queue, the Worker project and its loop |
 | 7 | CSV parsing with limits, people import (loops, the mass-leaver guard), CSV system import |
 | 8 | GitHub App client: JWT, installation token, pagination, rate limits, recorded-response tests |
 | 9 | GitHub sync into accounts and grants, soft removal, account linking |
@@ -322,5 +330,5 @@ One plan-day per PR. Each day ends with its tests passing in CI.
 | 12 | Remediation verification on sync. Evidence ZIP with CSV neutralising and manifest |
 | 13 | Web: app shell, sign-in, reviewer queue (keyboard-first, phone width) |
 | 14 | Web: admin screens (systems, imports, campaigns, progress), auditor views |
-| 15 | Playwright end-to-end tests with axe, Dockerfiles, Trivy, synthetic seed data generator |
+| 15 | Playwright end-to-end tests with axe, Dockerfiles, Docker Compose, Trivy, synthetic seed data generator |
 | 16 | README with screenshots, deployment guide, case study, interview notes, test report |
