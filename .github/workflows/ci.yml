@@ -41,3 +41,18 @@ jobs:
         env:
           # Required to scan pull requests; read-only under this workflow's permissions.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # Code patterns: injection, unsafe deserialising, weak crypto, unsafe workflow expressions.
+  # Rule packs come from the Semgrep registry; no account, and our code isn't uploaded.
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Semgrep
+        run: >-
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
+          semgrep scan --error --metrics=off
+          --config p/csharp --config p/owasp-top-ten --config p/github-actions
