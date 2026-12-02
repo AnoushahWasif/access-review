@@ -1,5 +1,7 @@
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Database;
+using AccessReview.Web.Auth;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 
 namespace AccessReview.Web;
@@ -9,7 +11,10 @@ internal static class IdentitySetup
     public static IServiceCollection AddAccessReviewIdentity(
         this IServiceCollection services, Func<IServiceProvider, string?> appConnectionString)
     {
-        services.AddDataProtection();
+        // Shared with the worker later, and kept in the database so restarts keep sessions valid.
+        services.AddDataProtection()
+            .SetApplicationName("access-review")
+            .PersistKeysToDbContext<AppDbContext>();
         services.AddDbContext<AppDbContext>((provider, options) =>
             AppDbContext.Configure(options, appConnectionString(provider)));
 
@@ -24,6 +29,7 @@ internal static class IdentitySetup
             })
             .AddEntityFrameworkStores<AppDbContext>()
             .AddPasswordValidator<PasswordRules>()
+            .AddSignInManager<AppSignInManager>()
             .AddDefaultTokenProviders();
         return services;
     }

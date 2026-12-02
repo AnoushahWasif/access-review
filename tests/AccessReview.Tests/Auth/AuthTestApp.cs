@@ -1,0 +1,107 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+using AccessReview.Core.Accounts;
+using AccessReview.Tests.Database;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace AccessReview.Tests.Auth;
+
+/// <summary>The real app on a migrated test database, reached over https so Secure cookies work.</summary>
+public sealed class AuthTestApp(TestDatabase db, Action<IServiceCollection>? configureServices = null)
+    : WebApplicationFactory<Program>
+{
+    public const string Password = "violet tractor under nine moons";
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Production");
+        builder.UseSetting("ConnectionStrings:App", db.AppConnectionString);
+        if (configureServices is not null)
+        {
+            builder.ConfigureTestServices(configureServices);
+        }
+    }
+
+    public HttpClient Browser() => CreateClient(new WebApplicationFactoryClientOptions
+    {
+        BaseAddress = new Uri("https://localhost"),
+        AllowAutoRedirect = false,
+        HandleCookies = true,
+    });
+
+    /// <summary>Creates a user; with <paramref name="totp"/>, enrols TOTP and returns the authenticator key.</summary>
+    public async Task<(AppUser User, string? TotpKey)> CreateUserAsync(
+        string email, string role = Roles.Member, bool totp = false)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = new AppUser { UserName = email, Email = email, Role = role };
+        var created = await users.CreateAsync(user, Password);
+        Assert.True(created.Succeeded, string.Join("; ", created.Errors.Select(e => e.Description)));
+        if (!totp)
+        {
+            return (user, null);
+        }
+        await users.ResetAuthenticatorKeyAsync(user);
+        await users.SetTwoFactorEnabledAsync(user, true);
+        return (user, await users.GetAuthenticatorKeyAsync(user));
+    }
+
+    public async Task WithUserAsync(Guid id, Func<UserManager<AppUser>, AppUser, Task> change)
+    {
+        await using var scope = Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        await change(users, (await users.FindByIdAsync(id.ToString()))!);
+    }
+}
+
+internal static class Browsing
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public static Uri Url(string path) => new(path, UriKind.Relative);
+
+    public static async Task<string> CsrfAsync(this HttpClient browser)
+    {
+        var body = await browser.GetFromJsonAsync<JsonElement>(Url("/api/v1/auth/csrf"), Ct);
+        return body.GetProperty("token").GetString()!;
+    }
+
+    public static async Task<HttpResponseMessage> PostJsonAsync(
+        this HttpClient browser, string path, object body, string? csrf)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url(path)) { Content = JsonContent.Create(body) };
+        if (csrf is not null)
+        {
+            request.Headers.Add("X-XSRF-TOKEN", csrf);
+        }
+        return await browser.SendAsync(request, Ct);
+    }
+
+    public static async Task<HttpResponseMessage> LoginAsync(this HttpClient browser, string email, string password) =>
+        await browser.PostJsonAsync("/api/v1/auth/login", new { email, password }, await browser.CsrfAsync());
+
+    public static async Task<HttpResponseMessage> MeAsync(this HttpClient browser) =>
+        await browser.GetAsync(Url("/api/v1/auth/me"), Ct);
+
+    public static async Task<JsonElement> JsonAsync(this HttpResponseMessage response) =>
+        await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+
+    /// <summary>The anti-forgery token bound to the signed-in user, as the SPA would get it.</summary>
+    public static async Task<string> SignedInCsrfAsync(this HttpClient browser) =>
+        (await (await browser.MeAsync()).JsonAsync()).GetProperty("csrfToken").GetString()!;
+}
+
+/// <summary>A clock tests can move forward.</summary>
+public sealed class TestClock : TimeProvider
+{
+    private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public void Advance(TimeSpan by) => _now += by;
+}

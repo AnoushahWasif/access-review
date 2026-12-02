@@ -16,6 +16,8 @@ public sealed class AppFactory : WebApplicationFactory<Program>
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        // Startup requires one; nothing these tests call opens a connection.
+        builder.UseSetting("ConnectionStrings:App", "Host=unused.invalid;Database=unused");
         builder.ConfigureServices(services =>
             services.AddSingleton<IStartupFilter>(new ThrowingPathFilter()));
     }
