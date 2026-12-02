@@ -4,6 +4,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Wait a week before proposing a new release: hijacked packages are usually caught within days.
+    cooldown:
+      default-days: 7
     groups:
       # ASP.NET Core packages ship together and must move together.
       aspnetcore:
@@ -13,7 +16,13 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Wait a week before proposing a new release: hijacked packages are usually caught within days.
+    cooldown:
+      default-days: 7
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    # Wait a week before proposing a new release: hijacked packages are usually caught within days.
+    cooldown:
+      default-days: 7
