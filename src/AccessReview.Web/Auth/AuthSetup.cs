@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using AccessReview.Core.Accounts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -17,9 +18,15 @@ internal static class AuthSetup
         services.AddHttpContextAccessor();
         services.AddSingleton<DummyPasswordHash>();
         services.AddAuthorizationBuilder()
+            // An endpoint that forgets to declare a policy is closed, not open (threat E3).
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            .AddPolicy(Policies.SignedIn, policy => policy.RequireAuthenticatedUser())
             .AddPolicy(Policies.Admin, policy => policy
                 .RequireAuthenticatedUser()
-                .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin));
+                .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin))
+            .AddPolicy(Policies.AdminOrAuditor, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin, Roles.Auditor));
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddIdentityCookies(cookies =>

@@ -10,11 +10,12 @@ internal static class AuthEndpoints
     {
         var auth = app.MapGroup("/api/v1/auth");
         auth.MapGet("/csrf", (HttpContext context, IAntiforgery antiforgery) =>
-            Results.Ok(new CsrfToken(antiforgery.GetAndStoreTokens(context).RequestToken!)));
-        auth.MapPost("/login", LoginAsync).RequireRateLimiting(AuthSetup.SignInRateLimit);
-        auth.MapPost("/totp", TotpAsync).RequireRateLimiting(AuthSetup.SignInRateLimit);
-        auth.MapPost("/logout", LogoutAsync).RequireAuthorization();
-        auth.MapGet("/me", MeAsync).RequireAuthorization();
+            Results.Ok(new CsrfToken(antiforgery.GetAndStoreTokens(context).RequestToken!))).AllowAnonymous();
+        auth.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
+        // Between the password and the TOTP step there's only the short-lived 2FA cookie, not a session.
+        auth.MapPost("/totp", TotpAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
+        auth.MapPost("/logout", LogoutAsync).RequireAuthorization(Policies.SignedIn);
+        auth.MapGet("/me", MeAsync).RequireAuthorization(Policies.SignedIn);
         return auth;
     }
 

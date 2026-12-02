@@ -49,7 +49,7 @@ app.UseRateLimiter();
 app.UseCsrfProtection();
 
 // Liveness only: no checks run, so it says nothing about the database or config.
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapInvitationEndpoints();
 
