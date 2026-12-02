@@ -12,6 +12,10 @@ updates:
       aspnetcore:
         patterns:
           - "Microsoft.AspNetCore.*"
+    ignore:
+      # These ship with the runtime: 11.x needs .NET 11, which is a planned move, not a bump.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:
