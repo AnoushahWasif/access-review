@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="AccessReview.Tests" />
+    <PackageReference Include="System.Text.Json" />
   </ItemGroup>
 
 </Project>
