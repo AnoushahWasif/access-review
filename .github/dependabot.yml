@@ -16,6 +16,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # .NET 10 is the LTS this project targets; a new major is a planned change, not a bump.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     # Wait a week before proposing a new release: hijacked packages are usually caught within days.
     cooldown:
       default-days: 7
