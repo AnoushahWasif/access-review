@@ -30,6 +30,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         ["user_logins"] = "INSERT,SELECT,UPDATE",
         ["user_tokens"] = "DELETE,INSERT,SELECT,UPDATE",
         ["data_protection_keys"] = "INSERT,SELECT",
+        ["invitations"] = "INSERT,SELECT,UPDATE",
     };
 
     [Fact]
@@ -247,7 +248,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         var first = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
         var second = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
 
-        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql", string.Join(' ', first.Select(m => m.FileName)));
+        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql", string.Join(' ', first.Select(m => m.FileName)));
         Assert.Empty(second);
     }
 }
