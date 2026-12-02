@@ -1,5 +1,18 @@
 version: 2
 updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      # ASP.NET Core packages ship together and must move together.
+      aspnetcore:
+        patterns:
+          - "Microsoft.AspNetCore.*"
+  - package-ecosystem: dotnet-sdk
+    directory: /
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:
