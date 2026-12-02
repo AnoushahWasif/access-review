@@ -22,7 +22,7 @@ jobs:
       - run: dotnet restore
       - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build --no-restore --configuration Release
-      - run: dotnet test --no-build --configuration Release --logger trx --results-directory TestResults
+      - run: dotnet test --no-build --configuration Release --results-directory TestResults --report-xunit-trx
       - if: always()
         uses: actions/upload-artifact@v7
         with:
