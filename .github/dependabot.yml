@@ -12,10 +12,18 @@ updates:
       aspnetcore:
         patterns:
           - "Microsoft.AspNetCore.*"
+    ignore:
+      # These ship with the runtime: 11.x needs .NET 11, which is a planned move, not a bump.
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: dotnet-sdk
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # .NET 10 is the LTS this project targets; a new major is a planned change, not a bump.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     # Wait a week before proposing a new release: hijacked packages are usually caught within days.
     cooldown:
       default-days: 7
