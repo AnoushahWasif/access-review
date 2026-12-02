@@ -11,7 +11,7 @@ namespace AccessReview.Tests;
 public sealed class AppFactory : WebApplicationFactory<Program>
 {
     public const string ThrowPath = "/test/throw";
-    public const string SecretInException = "secret-detail-7f3a9c";
+    public const string ExceptionMarker = "marker-from-unhandled-exception";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -29,7 +29,7 @@ public sealed class AppFactory : WebApplicationFactory<Program>
             next(app);
             app.Use((HttpContext context, RequestDelegate nextMiddleware) =>
                 context.Request.Path == ThrowPath
-                    ? throw new InvalidOperationException(SecretInException)
+                    ? throw new InvalidOperationException(ExceptionMarker)
                     : nextMiddleware(context));
         };
     }

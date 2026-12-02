@@ -54,7 +54,7 @@ public sealed class WebBasicsTests(AppFactory factory) : IClassFixture<AppFactor
         Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         Assert.Contains("traceId", body, StringComparison.Ordinal);
-        Assert.DoesNotContain(AppFactory.SecretInException, body, StringComparison.Ordinal);
+        Assert.DoesNotContain(AppFactory.ExceptionMarker, body, StringComparison.Ordinal);
         Assert.DoesNotContain("InvalidOperationException", body, StringComparison.Ordinal);
         Assert.DoesNotContain("   at ", body, StringComparison.Ordinal);
     }
