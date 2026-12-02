@@ -1,0 +1,165 @@
+using System.Security.Claims;
+using AccessReview.Core.Accounts;
+using AccessReview.Core.Database;
+using AccessReview.Web.Auth;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
+
+namespace AccessReview.Web.Accounts;
+
+internal static class InvitationEndpoints
+{
+    private static readonly TimeSpan EnrolmentLifetime = TimeSpan.FromMinutes(15);
+    private static readonly string[] AssignableRoles = [Roles.Admin, Roles.Auditor, Roles.Member];
+
+    public static RouteGroupBuilder MapInvitationEndpoints(this IEndpointRouteBuilder app)
+    {
+        var invitations = app.MapGroup("/api/v1/invitations");
+        invitations.MapPost("", InviteAsync).RequireAuthorization(Policies.Admin);
+        invitations.MapPost("/preview", PreviewAsync).RequireRateLimiting(AuthSetup.SignInRateLimit);
+        invitations.MapPost("/accept", AcceptAsync).RequireRateLimiting(AuthSetup.SignInRateLimit);
+        return invitations;
+    }
+
+    private static async Task<IResult> InviteAsync(
+        InviteRequest request, ClaimsPrincipal principal, InvitationService invitations, UserManager<AppUser> users,
+        CancellationToken cancellationToken)
+    {
+        var email = request.Email?.Trim() ?? "";
+        if (email.Length is < 3 or > 320 || !email.Contains('@', StringComparison.Ordinal)
+            || !AssignableRoles.Contains(request.Role))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["email"] = ["Give an email address and a role: admin, auditor or member."],
+            });
+        }
+        if (await users.FindByEmailAsync(email) is not null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "That email already has an account");
+        }
+
+        var createdBy = Guid.Parse(users.GetUserId(principal)!);
+        var issued = await invitations.IssueAsync(email, request.Role!, createdBy, InvitationService.InvitationLifetime, cancellationToken);
+        // Shown once: only the token's hash is kept.
+        return Results.Created((string?)null, new InvitationLink(issued.Link, issued.ExpiresAt));
+    }
+
+    private static async Task<IResult> PreviewAsync(
+        TokenRequest request, InvitationService invitations, UserManager<AppUser> users,
+        IDataProtectionProvider dataProtection, CancellationToken cancellationToken)
+    {
+        var invitation = await invitations.FindUsableAsync(request.Token, cancellationToken);
+        if (invitation is null)
+        {
+            return NotUsable();
+        }
+
+        // The server picks the TOTP secret, and hands it back sealed and tied to this invitation,
+        // so accepting can't swap in a weak secret of the client's choosing.
+        var secret = users.GenerateNewAuthenticatorKey();
+        var enrolment = Enrolments(dataProtection).Protect($"{invitation.Id:N}:{secret}", EnrolmentLifetime);
+        var label = Uri.EscapeDataString($"Access Review:{invitation.Email}");
+        var otpauth = $"otpauth://totp/{label}?secret={secret}&issuer=Access%20Review&digits=6&period=30";
+        return Results.Ok(new InvitationPreview(
+            invitation.Email, invitation.Role, TotpRequired: invitation.Role == Roles.Admin, secret, otpauth, enrolment));
+    }
+
+    private static async Task<IResult> AcceptAsync(
+        AcceptRequest request, InvitationService invitations, UserManager<AppUser> users, IUserStore<AppUser> store,
+        AppDbContext db, IDataProtectionProvider dataProtection, CancellationToken cancellationToken)
+    {
+        var invitation = await invitations.FindUsableAsync(request.Token, cancellationToken);
+        if (invitation is null)
+        {
+            return NotUsable();
+        }
+
+        string? secret = null;
+        if (!string.IsNullOrEmpty(request.Enrolment) || !string.IsNullOrEmpty(request.Code))
+        {
+            secret = OpenEnrolment(dataProtection, request.Enrolment, invitation.Id);
+            if (secret is null || string.IsNullOrWhiteSpace(request.Code))
+            {
+                return Invalid("code", "Scan the code again and enter the 6 digits your app shows.");
+            }
+        }
+        if (invitation.Role == Roles.Admin && secret is null)
+        {
+            return Invalid("code", "Admins must set up an authenticator app before the account is created.");
+        }
+
+        // One transaction: claim the token, create the user, attach TOTP. Any failure rolls all
+        // of it back and the link stays usable.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await invitations.ClaimAsync(invitation.Id, cancellationToken))
+        {
+            return NotUsable();
+        }
+
+        var user = new AppUser { UserName = invitation.Email, Email = invitation.Email, Role = invitation.Role };
+        var created = await users.CreateAsync(user, request.Password ?? "");
+        if (!created.Succeeded)
+        {
+            return Results.ValidationProblem(
+                created.Errors.GroupBy(e => e.Code).ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray()),
+                title: "The account wasn't created");
+        }
+
+        if (secret is not null)
+        {
+            await ((IUserAuthenticatorKeyStore<AppUser>)store).SetAuthenticatorKeyAsync(user, secret, cancellationToken);
+            await users.UpdateAsync(user);
+            var code = request.Code!.Replace(" ", "", StringComparison.Ordinal);
+            if (!await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code))
+            {
+                return Invalid("code", "That code didn't match. Check the time on your phone and try the next code.");
+            }
+            await users.SetTwoFactorEnabledAsync(user, true);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Created((string?)null, new SignInStatus("account_created"));
+    }
+
+    private static string? OpenEnrolment(IDataProtectionProvider dataProtection, string? enrolment, Guid invitationId)
+    {
+        if (string.IsNullOrEmpty(enrolment))
+        {
+            return null;
+        }
+        try
+        {
+            var parts = Enrolments(dataProtection).Unprotect(enrolment).Split(':', 2);
+            return parts.Length == 2 && parts[0] == invitationId.ToString("N") ? parts[1] : null;
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            // Tampered, expired, or sealed by a different key.
+            return null;
+        }
+    }
+
+    private static ITimeLimitedDataProtector Enrolments(IDataProtectionProvider dataProtection) =>
+        dataProtection.CreateProtector("access-review.totp-enrolment").ToTimeLimitedDataProtector();
+
+    // Unknown, used and expired tokens get the same answer, so a token can't be probed.
+    private static IResult NotUsable() => Results.Problem(
+        statusCode: StatusCodes.Status404NotFound,
+        title: "This link can't be used",
+        detail: "It may have expired or been used already. Ask an admin for a new one.");
+
+    private static IResult Invalid(string field, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+}
+
+internal sealed record InviteRequest(string? Email, string? Role);
+
+internal sealed record InvitationLink(Uri Link, DateTimeOffset ExpiresAt);
+
+internal sealed record TokenRequest(string? Token);
+
+internal sealed record InvitationPreview(
+    string Email, string Role, bool TotpRequired, string TotpSecret, string TotpUri, string Enrolment);
+
+internal sealed record AcceptRequest(string? Token, string? Password, string? Enrolment, string? Code);
