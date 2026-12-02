@@ -21,7 +21,10 @@ public sealed class PostgresFixture : IAsyncLifetime
     private const string Image =
         "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42";
 
-    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image).Build();
+    // Every test starts its own app on its own database; headroom for the ones running at once.
+    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
+        .WithCommand("-c", "max_connections=300")
+        .Build();
     private readonly string _migratorPassword;
     private readonly string _appPassword;
 
@@ -57,6 +60,9 @@ public sealed class PostgresFixture : IAsyncLifetime
             Database = database,
             Username = user,
             Password = password,
+            // Pools are kept per connection string and outlive the test, and every test has its
+            // own database, so pooled idle connections pile up past the server's limit.
+            Pooling = false,
         }.ConnectionString;
 
     private static string RandomHex() => Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
