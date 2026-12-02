@@ -200,6 +200,14 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Still true from 14: migrations run only from the `migrate` command with the migrator connection string, never at app startup, and the app role has no DDL rights.
 - Check: runner tests for order, rerun, a failing file rolling back completely, an edited file, a database ahead of the build, and two runners at once.
 
+**18. ASP.NET Core Identity's EF Core store, on our own tables (day 4).**
+- Problem: sign-in needs password hashing, lockout, security stamps, TOTP keys and recovery codes.
+- Options: write our own user store over Npgsql (about 40 methods across 8 store interfaces); use Identity's EF Core store with its default `AspNetUsers` tables; or use its store mapped onto our snake_case tables.
+- Choice: Identity's `IdentityUserContext` (no role tables: the role is a column, decision 10), mapped onto `users`, `user_claims`, `user_logins` and `user_tokens`, created by `0002_identity.sql`. Phone columns are left out of the model. Ids are UUIDv7 set in the constructor.
+- Password rules follow NIST SP 800-63B: 12 to 128 characters, at least 4 different characters, not on a list of about 30,000 common passwords of 12+ characters (SecLists, pinned commit and hash, see NOTICE), and not containing the email's name. No "must contain a digit and a symbol" rules.
+- Cost: Identity's columns we don't use (`email_confirmed`, `user_logins`) sit in the schema. By default Identity stores the TOTP key and recovery codes as plain text in `user_tokens` (an issue tracks encrypting them).
+- Check: a test walks every property in the EF model and fails if its column is missing from the migrated schema. A round-trip test creates a user, an authenticator key, recovery codes and a claim through the app role.
+
 ## Database schema
 
 ```mermaid

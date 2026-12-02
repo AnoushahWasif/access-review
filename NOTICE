@@ -1,0 +1,8 @@
+access-review includes third-party data:
+
+src/AccessReview.Core/Accounts/common-passwords.txt
+  Derived from SecLists, Passwords/Common-Credentials/Pwdb_top-1000000.txt
+  https://github.com/danielmiessler/SecLists at commit 9da935688c0f18a57964f436962aab9e106b1855
+  Source file SHA-256 e9a88f67aafe65496682dc374559ee714e978bee50314767494c3e37a18c9fc8
+  Filtered by scripts/build_common_passwords.py (12+ characters, lower-cased, de-duplicated).
+  SecLists is MIT licensed: Copyright (c) 2018 Daniel Miessler.

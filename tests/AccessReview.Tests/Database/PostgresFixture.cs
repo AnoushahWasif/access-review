@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using AccessReview.Core.Database;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -72,6 +73,13 @@ public sealed class PostgresFixture : IAsyncLifetime
 
 public sealed record TestDatabase(string MigratorConnectionString, string AppConnectionString)
 {
+    public async Task<TestDatabase> MigrateAsync()
+    {
+        await using var migrator = await OpenAsMigratorAsync();
+        await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), TestContext.Current.CancellationToken);
+        return this;
+    }
+
     public async Task<NpgsqlConnection> OpenAsMigratorAsync() => await OpenAsync(MigratorConnectionString);
 
     public async Task<NpgsqlConnection> OpenAsAppAsync() => await OpenAsync(AppConnectionString);

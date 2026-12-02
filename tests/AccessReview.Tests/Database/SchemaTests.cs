@@ -26,6 +26,9 @@ public sealed class SchemaTests(PostgresFixture postgres)
         ["campaign_systems"] = "INSERT,SELECT",
         ["campaign_items"] = "INSERT,SELECT,UPDATE",
         ["remediations"] = "INSERT,SELECT,UPDATE",
+        ["user_claims"] = "INSERT,SELECT,UPDATE",
+        ["user_logins"] = "INSERT,SELECT,UPDATE",
+        ["user_tokens"] = "DELETE,INSERT,SELECT,UPDATE",
     };
 
     [Fact]
@@ -60,6 +63,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
 
     [Theory]
     [InlineData("DELETE FROM people")]
+    [InlineData("DELETE FROM users")]
     [InlineData("TRUNCATE people")]
     [InlineData("CREATE TABLE extra (id int)")]
     [InlineData("ALTER TABLE campaign_items DISABLE TRIGGER campaign_items_frozen_when_closed")]
@@ -242,7 +246,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         var first = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
         var second = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
 
-        Assert.Equal("0001_initial.sql", Assert.Single(first).FileName);
+        Assert.Equal("0001_initial.sql 0002_identity.sql", string.Join(' ', first.Select(m => m.FileName)));
         Assert.Empty(second);
     }
 }

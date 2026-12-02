@@ -1,0 +1,39 @@
+using AccessReview.Core.Accounts;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
+
+namespace AccessReview.Core.Database;
+
+/// <summary>
+/// EF Core over the tables the SQL migrations create (decision 17). EF never creates or changes
+/// tables here; the mapping must match the migrations, which a test checks.
+/// </summary>
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
+    : IdentityUserContext<AppUser, Guid>(options)
+{
+    /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
+    public static void Configure(DbContextOptionsBuilder options, string? connectionString)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
+        options.UseNpgsql(connectionString).UseSnakeCaseNamingConvention();
+    }
+
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+
+        // Identity's own table names, replaced with ours (decision 18).
+        builder.Entity<AppUser>(user =>
+        {
+            user.ToTable("users");
+            // No phone sign-in here, so no phone columns.
+            user.Ignore(u => u.PhoneNumber);
+            user.Ignore(u => u.PhoneNumberConfirmed);
+        });
+        builder.Entity<IdentityUserClaim<Guid>>().ToTable("user_claims");
+        builder.Entity<IdentityUserLogin<Guid>>().ToTable("user_logins");
+        builder.Entity<IdentityUserToken<Guid>>().ToTable("user_tokens");
+    }
+}
