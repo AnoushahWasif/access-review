@@ -36,12 +36,14 @@ public sealed class WebBasicsTests(AppFactory factory) : IClassFixture<AppFactor
         Assert.Equal("no-referrer", Assert.Single(response.Headers.GetValues("Referrer-Policy")));
     }
 
+    // The sign-in fallback covers requests that match no endpoint too, so an anonymous caller
+    // can't tell which routes exist.
     [Fact]
-    public async Task UnknownRouteIsProblemDetails()
+    public async Task UnknownRouteIsProblemDetailsAnd401WhenAnonymous()
     {
         using var response = await GetAsync("/api/v1/does-not-exist");
 
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
     }
 

@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -25,10 +26,19 @@ public sealed class AppFactory : WebApplicationFactory<Program>
 
     // Appends a path that throws after the app's own pipeline, so the app's exception
     // handling sees a real unhandled exception without a test-only endpoint in the app.
+    // The request is given a signed-in user first, or the sign-in fallback would stop it at 401.
     private sealed class ThrowingPathFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            app.Use((HttpContext context, RequestDelegate nextMiddleware) =>
+            {
+                if (context.Request.Path == ThrowPath)
+                {
+                    context.User = new ClaimsPrincipal(new ClaimsIdentity("test"));
+                }
+                return nextMiddleware(context);
+            });
             next(app);
             app.Use((HttpContext context, RequestDelegate nextMiddleware) =>
                 context.Request.Path == ThrowPath

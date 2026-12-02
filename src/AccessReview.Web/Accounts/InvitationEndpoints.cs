@@ -16,8 +16,9 @@ internal static class InvitationEndpoints
     {
         var invitations = app.MapGroup("/api/v1/invitations");
         invitations.MapPost("", InviteAsync).RequireAuthorization(Policies.Admin);
-        invitations.MapPost("/preview", PreviewAsync).RequireRateLimiting(AuthSetup.SignInRateLimit);
-        invitations.MapPost("/accept", AcceptAsync).RequireRateLimiting(AuthSetup.SignInRateLimit);
+        // The token in the body is the credential here; the person has no account yet.
+        invitations.MapPost("/preview", PreviewAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
+        invitations.MapPost("/accept", AcceptAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
         return invitations;
     }
 

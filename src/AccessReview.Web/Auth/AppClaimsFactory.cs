@@ -19,8 +19,3 @@ internal sealed class AppClaimsFactory(UserManager<AppUser> users, IOptions<Iden
         return identity;
     }
 }
-
-internal static class Policies
-{
-    public const string Admin = "admin";
-}
