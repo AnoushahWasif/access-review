@@ -251,8 +251,9 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 |-----------------|-----|-------|
 | `POST /auth/login` | anyone | Email + password. Then `POST /auth/totp` when TOTP is on. Lockout after 5 failures for 15 minutes. The same error for an unknown email and a wrong password |
 | `POST /auth/logout` · `GET /auth/me` | signed in | `me` returns id, email, role and the anti-forgery token |
-| `POST /invitations` | Admin | → 201, the link is shown once |
-| `POST /invitations/accept` | anyone with a token | Token, password. → 204 |
+| `POST /invitations` | Admin | `{ email, role }` → 201 `{ link, expiresAt }`, shown once. 409 if the email has an account. The link is `{PublicUrl}/accept#token=...` |
+| `POST /invitations/preview` | anyone with a token | `{ token }` → email, role, whether TOTP is required, a server-picked TOTP secret and its sealed enrolment. 404 for unknown, used and expired alike |
+| `POST /invitations/accept` | anyone with a token | `{ token, password, enrolment?, code? }` → 201. Claims the token, creates the user and enrols TOTP in one transaction. Any failure leaves the link usable |
 | `GET /users` · `PATCH /users/{id}` | Admin | Change role or disable. An Admin can't change their own role or disable themselves |
 | `POST /people/import` | Admin | multipart `people.csv` (≤ 5 MB, ≤ 50,000 rows) → 202 + job id |
 | `GET /people` | Admin, Auditor | Paged, with filters |

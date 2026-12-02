@@ -41,8 +41,9 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 ### Setup
 
 **S1. First admin.** As the person installing the app, I create the first Admin from the command line, so the web app never has a "first visitor becomes admin" moment on the internet.
-- `bootstrap-admin --email x` works only when there are no users yet. Run a second time, it exits non-zero and changes nothing.
-- It prints a one-time setup link valid for 24 hours. The link sets a password and requires TOTP enrolment before any other page works.
+- `bootstrap-admin --email x` works only when there are no users yet. Run again while its setup link is still valid, or once anyone has an account, it exits non-zero and changes nothing.
+- If the setup link expires unused, running it again issues a new one. Otherwise a lost link would lock the owner out of their own install.
+- It prints a one-time setup link valid for 24 hours. The token is after a `#`, so browsers never send it to the server or put it in logs. The link sets a password, and the account isn't created until an authenticator app is enrolled and a code from it checks out.
 
 **S2. Invite users.** As an Admin, I invite a reviewer or auditor by email and role.
 - The invite link is single use, expires after 72 hours, and only a hash of its token is stored.

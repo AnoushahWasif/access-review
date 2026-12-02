@@ -1,5 +1,6 @@
 using AccessReview.Core.Database;
 using AccessReview.Web;
+using AccessReview.Web.Accounts;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -20,8 +21,19 @@ builder.Services.AddOptions<DatabaseSettings>()
     .Configure<IConfiguration>((settings, configuration) => settings.App = configuration.GetConnectionString("App"))
     .Validate(settings => !string.IsNullOrWhiteSpace(settings.App), "ConnectionStrings:App is not set.")
     .ValidateOnStart();
+builder.Services.AddOptions<AppSettings>()
+    .BindConfiguration("App")
+    .Validate(settings => AppSettings.IsValidPublicUrl(settings.PublicUrl, builder.Environment.IsDevelopment()),
+        "App:PublicUrl must be an absolute https URL with no query or fragment.")
+    .ValidateOnStart();
+builder.Services.AddScoped<InvitationService>();
 
 var app = builder.Build();
+
+if (args is ["bootstrap-admin", ..])
+{
+    return await BootstrapAdminCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+}
 
 app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment())
@@ -39,6 +51,7 @@ app.UseCsrfProtection();
 // Liveness only: no checks run, so it says nothing about the database or config.
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 app.MapAuthEndpoints();
+app.MapInvitationEndpoints();
 
 await app.RunAsync();
 return 0;

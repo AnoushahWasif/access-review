@@ -15,6 +15,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
 {
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
+    public DbSet<Invitation> Invitations => Set<Invitation>();
+
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
     {
@@ -39,5 +41,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<IdentityUserLogin<Guid>>().ToTable("user_logins");
         builder.Entity<IdentityUserToken<Guid>>().ToTable("user_tokens");
         builder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
+        builder.Entity<Invitation>().ToTable("invitations");
     }
 }

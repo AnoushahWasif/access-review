@@ -11,15 +11,25 @@ using Microsoft.Extensions.DependencyInjection;
 namespace AccessReview.Tests.Auth;
 
 /// <summary>The real app on a migrated test database, reached over https so Secure cookies work.</summary>
-public sealed class AuthTestApp(TestDatabase db, Action<IServiceCollection>? configureServices = null)
+public sealed class AuthTestApp(
+    TestDatabase db,
+    Action<IServiceCollection>? configureServices = null,
+    IEnumerable<(string Key, string Value)>? settings = null)
     : WebApplicationFactory<Program>
 {
     public const string Password = "violet tractor under nine moons";
 
+    public TestDatabase Db => db;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        builder.UseSetting("App:PublicUrl", "https://reviews.example.test");
         builder.UseSetting("ConnectionStrings:App", db.AppConnectionString);
+        foreach (var (key, value) in settings ?? [])
+        {
+            builder.UseSetting(key, value);
+        }
         if (configureServices is not null)
         {
             builder.ConfigureTestServices(configureServices);
