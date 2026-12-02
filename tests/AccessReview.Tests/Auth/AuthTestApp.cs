@@ -19,6 +19,7 @@ public sealed class AuthTestApp(TestDatabase db, Action<IServiceCollection>? con
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
+        builder.UseSetting("App:PublicUrl", "https://reviews.example.test");
         builder.UseSetting("ConnectionStrings:App", db.AppConnectionString);
         if (configureServices is not null)
         {
