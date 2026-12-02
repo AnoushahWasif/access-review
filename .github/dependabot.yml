@@ -12,9 +12,21 @@ updates:
       aspnetcore:
         patterns:
           - "Microsoft.AspNetCore.*"
+      # The EF Core provider is built against one Npgsql major; they move together.
+      data-access:
+        patterns:
+          - "Npgsql*"
+          - "Microsoft.EntityFrameworkCore*"
+          - "EFCore.*"
     ignore:
-      # These ship with the runtime: 11.x needs .NET 11, which is a planned move, not a bump.
+      # These version with the runtime: 11.x goes with .NET 11, a planned move, not a bump.
       - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "EFCore.*"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: dotnet-sdk
     directory: /
