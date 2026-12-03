@@ -42,8 +42,7 @@ public sealed class EndpointInventoryTests(AppFactory factory) : IClassFixture<A
             .Select(e => $"{e}: the code says {actual[e] ?? "undeclared"}, the matrix says {matrix[e]}");
         var problems = missing.Concat(stale).Concat(differs).ToList();
 
-        Assert.True(problems.Count == 0, string.Join("
-", problems));
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 
     [Fact]
