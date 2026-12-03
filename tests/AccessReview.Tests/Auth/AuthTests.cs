@@ -3,6 +3,7 @@ using AccessReview.Core.Accounts;
 using AccessReview.Tests.Database;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace AccessReview.Tests.Auth;
 
@@ -281,10 +282,12 @@ public sealed class AuthTests(PostgresFixture postgres)
     public async Task StartupRefusesAMissingConnectionString()
     {
         var db = new TestDatabase(MigratorConnectionString: "", AppConnectionString: "");
-        await using var app = new AuthTestApp(db);
+        using var logs = new LogCapture();
+        await using var app = new AuthTestApp(db, services => services.AddSingleton<ILoggerProvider>(logs));
 
-        var error = Assert.ThrowsAny<Exception>(() => app.Browser());
+        Assert.ThrowsAny<Exception>(() => app.Browser());
 
-        Assert.Contains("ConnectionStrings:App is not set", error.ToString(), StringComparison.Ordinal);
+        // From the log, not the exception: see StartupRefusesABadPublicUrl (#43).
+        Assert.Contains("ConnectionStrings:App is not set", logs.Errors, StringComparison.Ordinal);
     }
 }

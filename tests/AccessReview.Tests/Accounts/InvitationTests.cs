@@ -6,6 +6,8 @@ using AccessReview.Core.Accounts;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using AccessReview.Web.Accounts;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace AccessReview.Tests.Accounts;
@@ -327,10 +329,14 @@ public sealed class InvitationTests(PostgresFixture postgres)
     public async Task StartupRefusesABadPublicUrl(string publicUrl)
     {
         var db = await (await postgres.CreateDatabaseAsync()).MigrateAsync();
-        await using var app = new AuthTestApp(db, settings: [("App:PublicUrl", publicUrl)]);
+        using var logs = new LogCapture();
+        await using var app = new AuthTestApp(
+            db, services => services.AddSingleton<ILoggerProvider>(logs), [("App:PublicUrl", publicUrl)]);
 
-        var error = Assert.ThrowsAny<Exception>(() => app.Browser());
+        Assert.ThrowsAny<Exception>(() => app.Browser());
 
-        Assert.Contains("App:PublicUrl", error.ToString(), StringComparison.Ordinal);
+        // Not from the thrown exception: the test host can surface an ObjectDisposedException
+        // instead when the app disposes itself first (#43). The host logs the real reason before that.
+        Assert.Contains("App:PublicUrl", logs.Errors, StringComparison.Ordinal);
     }
 }
