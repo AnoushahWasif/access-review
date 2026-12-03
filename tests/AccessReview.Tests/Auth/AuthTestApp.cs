@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AccessReview.Core.Accounts;
@@ -94,6 +95,21 @@ internal static class Browsing
 
     public static async Task<HttpResponseMessage> LoginAsync(this HttpClient browser, string email, string password) =>
         await browser.PostJsonAsync("/api/v1/auth/login", new { email, password }, await browser.CsrfAsync());
+
+    /// <summary>Signs in and fails the test if that doesn't work; with a key, does the TOTP step too.</summary>
+    public static async Task SignInAsync(this HttpClient browser, string email, string? totpKey = null)
+    {
+        using (var login = await browser.LoginAsync(email, AuthTestApp.Password))
+        {
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        }
+        if (totpKey is not null)
+        {
+            using var totp = await browser.PostJsonAsync(
+                "/api/v1/auth/totp", new { code = Totp.Code(totpKey, DateTimeOffset.UtcNow) }, await browser.CsrfAsync());
+            Assert.Equal(HttpStatusCode.OK, totp.StatusCode);
+        }
+    }
 
     public static async Task<HttpResponseMessage> MeAsync(this HttpClient browser) =>
         await browser.GetAsync(Url("/api/v1/auth/me"), Ct);

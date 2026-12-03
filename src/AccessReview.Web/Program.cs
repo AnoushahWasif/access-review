@@ -52,6 +52,7 @@ app.UseCsrfProtection();
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapInvitationEndpoints();
+app.MapUserEndpoints();
 
 await app.RunAsync();
 return 0;
