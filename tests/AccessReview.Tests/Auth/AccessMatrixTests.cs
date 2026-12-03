@@ -80,16 +80,7 @@ public sealed class AccessMatrixTests(PostgresFixture postgres)
     {
         var email = $"{name}@example.test";
         var (_, key) = await app.CreateUserAsync(email, role, totp: role == Roles.Admin);
-        using (var login = await browser.LoginAsync(email, AuthTestApp.Password))
-        {
-            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
-        }
-        if (key is not null)
-        {
-            using var totp = await browser.PostJsonAsync(
-                "/api/v1/auth/totp", new { code = Totp.Code(key, DateTimeOffset.UtcNow) }, await browser.CsrfAsync());
-            Assert.Equal(HttpStatusCode.OK, totp.StatusCode);
-        }
+        await browser.SignInAsync(email, key);
         return new Caller(name, browser, await browser.SignedInCsrfAsync(), expected);
     }
 
@@ -101,9 +92,7 @@ public sealed class AccessMatrixTests(PostgresFixture postgres)
     {
         const string email = "disabled@example.test";
         var (user, _) = await app.CreateUserAsync(email);
-        using (await browser.LoginAsync(email, AuthTestApp.Password))
-        {
-        }
+        await browser.SignInAsync(email);
         using (var before = await browser.MeAsync())
         {
             Assert.Equal(HttpStatusCode.OK, before.StatusCode);
