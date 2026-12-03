@@ -1,0 +1,36 @@
+using AccessReview.Web.Auth;
+
+namespace AccessReview.Tests.Auth;
+
+/// <summary>
+/// Who may call what (TESTING.md, "The access matrix"). One line per endpoint: its declared
+/// access, then the status each caller gets for a request with an empty JSON body. A disabled
+/// user's session must always get the anonymous answer, so it has no column of its own.
+/// Adding an endpoint without a line here fails <see cref="EndpointInventoryTests"/>.
+/// </summary>
+internal static class AccessMatrix
+{
+    private const string Anonymous = EndpointInventoryTests.Anonymous;
+
+    public static readonly IReadOnlyList<Row> Rows =
+    [
+        //   endpoint                                access                     anon member auditor admin
+        new("GET /api/v1/auth/csrf",                 Anonymous,                 200, 200, 200, 200),
+        new("POST /api/v1/auth/login",               Anonymous,                 400, 400, 400, 400),
+        new("POST /api/v1/auth/totp",                Anonymous,                 400, 400, 400, 400),
+        new("GET /api/v1/auth/me",                   Policies.SignedIn,         401, 200, 200, 200),
+        new("POST /api/v1/invitations",              Policies.Admin,            401, 403, 403, 400),
+        new("POST /api/v1/invitations/preview",      Anonymous,                 404, 404, 404, 404),
+        new("POST /api/v1/invitations/accept",       Anonymous,                 404, 404, 404, 404),
+        new("ANY /health/live",                      Anonymous,                 200, 200, 200, 200),
+        // Last: it ends the caller's session.
+        new("POST /api/v1/auth/logout",              Policies.SignedIn,         401, 204, 204, 204),
+    ];
+
+    internal sealed record Row(string Endpoint, string Access, int Anonymous, int Member, int Auditor, int Admin)
+    {
+        public HttpMethod Method => Endpoint.Split(' ')[0] is "ANY" ? HttpMethod.Get : new HttpMethod(Endpoint.Split(' ')[0]);
+
+        public string Path => Endpoint.Split(' ')[1];
+    }
+}

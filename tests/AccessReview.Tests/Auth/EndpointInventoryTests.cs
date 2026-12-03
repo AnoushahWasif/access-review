@@ -31,6 +31,21 @@ public sealed class EndpointInventoryTests(AppFactory factory) : IClassFixture<A
     }
 
     [Fact]
+    public void EveryEndpointHasOneMatchingLineInTheAccessMatrix()
+    {
+        var actual = AppEndpoints(factory.Services).ToDictionary(Describe, AccessOf);
+        var matrix = AccessMatrix.Rows.ToDictionary(r => r.Endpoint, r => (string?)r.Access);
+
+        var missing = actual.Keys.Except(matrix.Keys).Select(e => $"no matrix line: {e} ({actual[e] ?? "undeclared"})");
+        var stale = matrix.Keys.Except(actual.Keys).Select(e => $"matrix line for an endpoint that doesn't exist: {e}");
+        var differs = actual.Keys.Intersect(matrix.Keys).Where(e => actual[e] != matrix[e])
+            .Select(e => $"{e}: the code says {actual[e] ?? "undeclared"}, the matrix says {matrix[e]}");
+        var problems = missing.Concat(stale).Concat(differs).ToList();
+
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    [Fact]
     public void TheInventorySeesTheAppsEndpoints()
     {
         // Guards against the test above passing because it found nothing to check.
@@ -65,7 +80,9 @@ public sealed class EndpointInventoryTests(AppFactory factory) : IClassFixture<A
     public static string Describe(RouteEndpoint endpoint)
     {
         var methods = endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["ANY"];
-        return $"{string.Join(",", methods)} /{endpoint.RoutePattern.RawText?.TrimStart('/')}";
+        // A group's MapPost("") can come out as "/api/v1/invitations/"; the matrix writes it without the slash.
+        var path = "/" + endpoint.RoutePattern.RawText?.Trim('/');
+        return $"{string.Join(",", methods)} {path}";
     }
 
     /// <summary>The endpoint's one named policy, <see cref="Anonymous"/>, or null if it isn't declared properly.</summary>
