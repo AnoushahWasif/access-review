@@ -59,9 +59,9 @@ public sealed class UserManagementTests(PostgresFixture postgres)
         var body = await response.Content.ReadAsStringAsync(Ct);
         var list = (await response.JsonAsync()).EnumerateArray().ToList();
 
+        string[] sortedByEmail = ["a.auditor@example.test", "admin@example.test", "b.member@example.test"];
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(new[] { "a.auditor@example.test", "admin@example.test", "b.member@example.test" },
-            list.Select(u => u.GetProperty("email").GetString()!).ToArray());
+        Assert.Equal(sortedByEmail, list.Select(u => u.GetProperty("email").GetString()!).ToArray());
         Assert.Equal("auditor", list[0].GetProperty("role").GetString());
         Assert.True(list[1].GetProperty("totpEnabled").GetBoolean());
         foreach (var secret in new[] { "passwordHash", "securityStamp", "concurrencyStamp", "AQAAAA" })
