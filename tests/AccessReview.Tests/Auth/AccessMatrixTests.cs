@@ -52,6 +52,12 @@ public sealed class AccessMatrixTests(PostgresFixture postgres)
                 {
                     wrong.Add($"{row.Endpoint} as {caller.Name}: expected {expected}, got {(int)response.StatusCode}");
                 }
+                // The CSRF check also answers 400; a cell expecting the endpoint's own 400 must not pass on that.
+                else if (response.StatusCode == HttpStatusCode.BadRequest
+                    && (await response.Content.ReadAsStringAsync(Ct)).Contains("anti-forgery", StringComparison.Ordinal))
+                {
+                    wrong.Add($"{row.Endpoint} as {caller.Name}: 400 came from the CSRF check, not the endpoint");
+                }
             }
         }
 
