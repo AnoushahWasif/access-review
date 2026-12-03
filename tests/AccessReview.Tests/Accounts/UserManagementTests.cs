@@ -31,13 +31,13 @@ public sealed class UserManagementTests(PostgresFixture postgres)
         return browser;
     }
 
-    private static async Task<HttpResponseMessage> PatchAsync(HttpClient browser, Guid id, object body)
+    private static async Task<HttpResponseMessage> PatchAsync(HttpClient browser, Guid id, object body, string? csrf = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Patch, Browsing.Url($"/api/v1/users/{id}"))
         {
             Content = JsonContent.Create(body),
         };
-        request.Headers.Add("X-XSRF-TOKEN", await browser.SignedInCsrfAsync());
+        request.Headers.Add("X-XSRF-TOKEN", csrf ?? await browser.SignedInCsrfAsync());
         return await browser.SendAsync(request, Ct);
     }
 
@@ -231,9 +231,12 @@ public sealed class UserManagementTests(PostgresFixture postgres)
         var firstId = (await (await first.MeAsync()).JsonAsync()).GetProperty("id").GetGuid();
         var secondId = (await (await second.MeAsync()).JsonAsync()).GetProperty("id").GetGuid();
 
+        // Tokens first, so the two PATCHes go out together rather than each behind its own GET.
+        var firstCsrf = await first.SignedInCsrfAsync();
+        var secondCsrf = await second.SignedInCsrfAsync();
         var responses = await Task.WhenAll(
-            PatchAsync(first, secondId, new { disabled = true }),
-            PatchAsync(second, firstId, new { disabled = true }));
+            PatchAsync(first, secondId, new { disabled = true }, firstCsrf),
+            PatchAsync(second, firstId, new { disabled = true }, secondCsrf));
 
         var statuses = responses.Select(r => r.StatusCode).Order().ToList();
         foreach (var response in responses)
