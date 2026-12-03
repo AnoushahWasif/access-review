@@ -10,7 +10,6 @@ namespace AccessReview.Web.Accounts;
 internal static class InvitationEndpoints
 {
     private static readonly TimeSpan EnrolmentLifetime = TimeSpan.FromMinutes(15);
-    private static readonly string[] AssignableRoles = [Roles.Admin, Roles.Auditor, Roles.Member];
 
     public static RouteGroupBuilder MapInvitationEndpoints(this IEndpointRouteBuilder app)
     {
@@ -28,7 +27,7 @@ internal static class InvitationEndpoints
     {
         var email = request.Email?.Trim() ?? "";
         if (email.Length is < 3 or > 320 || !email.Contains('@', StringComparison.Ordinal)
-            || !AssignableRoles.Contains(request.Role))
+            || !Roles.All.Contains(request.Role))
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
