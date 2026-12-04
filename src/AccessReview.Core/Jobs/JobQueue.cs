@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AccessReview.Core.Database;
@@ -10,6 +11,8 @@ namespace AccessReview.Core.Jobs;
 /// Hangfire's schema and dashboard. Every handler must be safe to run twice, because a job whose
 /// worker dies is run again after its lease.
 /// </summary>
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix",
+    Justification = "It is the job queue of decision 6, not a collection type; any other name hides what it is.")]
 public sealed partial class JobQueue(AppDbContext db, TimeProvider time)
 {
     public const int MaxAttempts = 5;
