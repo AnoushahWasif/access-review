@@ -2,6 +2,7 @@ using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
+using AccessReview.Core.Systems;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AccessReview.Worker;
@@ -21,6 +22,8 @@ internal static class WorkerSetup
         services.AddScoped<AuditLog>();
         services.AddScoped<PeopleImport>();
         services.AddScoped<IJobHandler, PeopleImportJob>();
+        services.AddScoped<SystemImport>();
+        services.AddScoped<IJobHandler, SystemImportJob>();
         // One instance, both run by the host and reachable by tests.
         services.AddSingleton<WorkerLoop>();
         services.AddHostedService(provider => provider.GetRequiredService<WorkerLoop>());
