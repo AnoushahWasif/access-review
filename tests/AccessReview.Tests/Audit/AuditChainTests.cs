@@ -132,8 +132,14 @@ public sealed class AuditChainTests(PostgresFixture postgres)
             var data = i == 2 ? """{"i":99}""" : e.Data;
             var hash = AuditHash.Compute(new AuditEvent
             {
-                Id = e.Id, At = e.At, ActorUserId = e.ActorUserId, Action = e.Action,
-                TargetType = e.TargetType, TargetId = e.TargetId, Data = data, PrevHash = prev,
+                Id = e.Id,
+                At = e.At,
+                ActorUserId = e.ActorUserId,
+                Action = e.Action,
+                TargetType = e.TargetType,
+                TargetId = e.TargetId,
+                Data = data,
+                PrevHash = prev,
             });
             await AsOwnerAsync(db, "UPDATE audit_events SET data = $1::jsonb, prev_hash = $2, hash = $3 WHERE seq = $4",
                 data, prev, hash, e.Seq);
