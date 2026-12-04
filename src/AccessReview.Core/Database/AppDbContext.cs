@@ -1,6 +1,7 @@
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Jobs;
+using AccessReview.Core.People;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -22,6 +23,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     public DbSet<Job> Jobs => Set<Job>();
+
+    public DbSet<Person> People => Set<Person>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -61,5 +64,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             job.ToTable("jobs");
             job.Property(j => j.Payload).HasColumnType("jsonb");
         });
+        builder.Entity<Person>().ToTable("people");
     }
 }
