@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.DataProtection;
@@ -69,7 +70,7 @@ internal static class InvitationEndpoints
 
     private static async Task<IResult> AcceptAsync(
         AcceptRequest request, InvitationService invitations, UserManager<AppUser> users, IUserStore<AppUser> store,
-        AppDbContext db, IDataProtectionProvider dataProtection, CancellationToken cancellationToken)
+        AppDbContext db, IDataProtectionProvider dataProtection, AuditLog audit, CancellationToken cancellationToken)
     {
         var invitation = await invitations.FindUsableAsync(request.Token, cancellationToken);
         if (invitation is null)
@@ -120,6 +121,8 @@ internal static class InvitationEndpoints
             await users.SetTwoFactorEnabledAsync(user, true);
         }
 
+        await audit.WriteAsync(user.Id, "invitation.accepted", "invitation", invitation.Id,
+            new { UserId = user.Id, user.Role, Totp = secret is not null }, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Results.Created((string?)null, new SignInStatus("account_created"));
     }
