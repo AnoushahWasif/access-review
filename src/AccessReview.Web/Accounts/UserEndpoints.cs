@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.Identity;
@@ -30,7 +31,7 @@ internal static class UserEndpoints
 
     private static async Task<IResult> ChangeAsync(
         Guid id, ChangeUserRequest request, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users,
-        TimeProvider time, CancellationToken cancellationToken)
+        TimeProvider time, AuditLog audit, CancellationToken cancellationToken)
     {
         if ((request.Role is null && request.Disabled is null)
             || (request.Role is not null && !Roles.All.Contains(request.Role)))
@@ -81,6 +82,7 @@ internal static class UserEndpoints
                 "Admins can't sign in without TOTP, so promoting them now would lock them out.");
         }
 
+        var (oldRole, wasDisabled) = (user.Role, user.DisabledAt is not null);
         user.Role = role;
         user.DisabledAt = disabledAt;
         // A new stamp fails their session's next stamp check, so the change reaches an existing
@@ -89,6 +91,18 @@ internal static class UserEndpoints
         if (!updated.Succeeded)
         {
             return Conflict("The user changed while you were editing", "Reload and try again.");
+        }
+
+        // Last before commit: the audit lock is held from here until the commit.
+        if (role != oldRole)
+        {
+            await audit.WriteAsync(actorId, "user.role_changed", "user", user.Id,
+                new { From = oldRole, To = role }, cancellationToken);
+        }
+        if ((disabledAt is not null) != wasDisabled)
+        {
+            await audit.WriteAsync(actorId, disabledAt is null ? "user.enabled" : "user.disabled", "user", user.Id,
+                null, cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
         return Results.Ok(View(user));

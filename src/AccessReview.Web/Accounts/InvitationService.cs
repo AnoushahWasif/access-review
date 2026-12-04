@@ -1,4 +1,5 @@
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -9,11 +10,12 @@ namespace AccessReview.Web.Accounts;
 internal sealed record IssuedLink(Uri Link, DateTimeOffset ExpiresAt);
 
 internal sealed class InvitationService(
-    AppDbContext db, UserManager<AppUser> users, IOptions<AppSettings> settings, TimeProvider time)
+    AppDbContext db, UserManager<AppUser> users, IOptions<AppSettings> settings, TimeProvider time, AuditLog audit)
 {
     public static readonly TimeSpan InvitationLifetime = TimeSpan.FromHours(72);
     public static readonly TimeSpan SetupLinkLifetime = TimeSpan.FromHours(24);
 
+    /// <summary>Run inside a transaction: the invitation and its audit event commit together.</summary>
     public async Task<IssuedLink> IssueAsync(
         string email, string role, Guid? createdBy, TimeSpan lifetime, CancellationToken cancellationToken)
     {
@@ -29,6 +31,9 @@ internal sealed class InvitationService(
         };
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(cancellationToken);
+        // The email and role, never the token: the log is readable by auditors.
+        await audit.WriteAsync(createdBy, "invitation.created", "invitation", invitation.Id,
+            new { invitation.Email, invitation.Role, invitation.ExpiresAt }, cancellationToken);
         // After '#': browsers don't send the fragment to the server, so the token stays out of
         // access logs, proxies and Referer headers. The page posts it in a request body instead.
         return new IssuedLink(settings.Value.Link($"accept#token={token}"), invitation.ExpiresAt);
