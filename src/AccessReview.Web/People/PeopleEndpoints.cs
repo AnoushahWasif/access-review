@@ -2,11 +2,11 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Database;
-using AccessReview.Core.Imports;
+using AccessReview.Core.Uploads;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
 using AccessReview.Web.Auth;
-using AccessReview.Web.Imports;
+using AccessReview.Web.Uploads;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 

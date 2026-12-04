@@ -1,7 +1,7 @@
-using AccessReview.Core.Imports;
+using AccessReview.Core.Uploads;
 using Microsoft.AspNetCore.Http.Features;
 
-namespace AccessReview.Web.Imports;
+namespace AccessReview.Web.Uploads;
 
 internal sealed record UploadedFile(byte[] Content, string FileName, bool Confirm);
 

@@ -1,6 +1,6 @@
 using AccessReview.Core.Csv;
 
-namespace AccessReview.Core.Imports;
+namespace AccessReview.Core.Uploads;
 
 public static class ImportStatus
 {

@@ -1,4 +1,4 @@
-namespace AccessReview.Core.Imports;
+namespace AccessReview.Core.Uploads;
 
 public sealed class Upload
 {
