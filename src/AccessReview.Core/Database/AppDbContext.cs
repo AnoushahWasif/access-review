@@ -1,4 +1,5 @@
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -16,6 +17,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     public DbSet<Invitation> Invitations => Set<Invitation>();
+
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -42,5 +45,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.Entity<IdentityUserToken<Guid>>().ToTable("user_tokens");
         builder.Entity<DataProtectionKey>().ToTable("data_protection_keys");
         builder.Entity<Invitation>().ToTable("invitations");
+        builder.Entity<AuditEvent>(audit =>
+        {
+            audit.ToTable("audit_events");
+            audit.HasKey(e => e.Seq);
+            // GENERATED ALWAYS: the database numbers events, EF must never send a value.
+            audit.Property(e => e.Seq).UseIdentityAlwaysColumn();
+            audit.Property(e => e.Data).HasColumnType("jsonb");
+        });
     }
 }
