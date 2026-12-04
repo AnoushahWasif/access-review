@@ -11,6 +11,7 @@ namespace AccessReview.Web.Auth;
 internal static class AuthSetup
 {
     public const string SignInRateLimit = "sign-in";
+    public const string JobRateLimit = "jobs";
 
     public static IServiceCollection AddAccessReviewAuth(this IServiceCollection services)
     {
@@ -59,6 +60,11 @@ internal static class AuthSetup
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.AddPolicy(SignInRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
+            // SR8, threat D3: per user, because these endpoints are behind sign-in, and a
+            // proxy would put every user behind one IP (#12).
+            options.AddPolicy(JobRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+                context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "anonymous",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
         });
         return services;
