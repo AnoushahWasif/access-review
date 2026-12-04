@@ -20,8 +20,9 @@ public sealed class CsvReaderTests
     {
         var result = Read("email,name\na@example.test,Ann\nb@example.test,Bo\n");
 
+        int[] rows = [2, 3];
         Assert.True(result.Ok);
-        Assert.Equal([2, 3], result.Rows.Select(r => r.Row));
+        Assert.Equal(rows, result.Rows.Select(r => r.Row));
         Assert.Equal(("a@example.test", "Ann"), (result.Rows[0]["email"], result.Rows[0]["name"]));
     }
 
@@ -34,10 +35,12 @@ public sealed class CsvReaderTests
 
         var result = Read(text);
 
-        Assert.True(result.Ok, string.Join("; ", result.Problems));
-        Assert.Equal(["Smith, Ann", "Bo \"B\" Ray", "two\r\nlines"], result.Rows.Select(r => r["name"]));
+        string[] names = ["Smith, Ann", "Bo \"B\" Ray", "two\r\nlines"];
         // The blank line is row 3, as a spreadsheet would show it.
-        Assert.Equal([2, 4, 5], result.Rows.Select(r => r.Row));
+        int[] rows = [2, 4, 5];
+        Assert.True(result.Ok, string.Join("; ", result.Problems));
+        Assert.Equal(names, result.Rows.Select(r => r["name"]));
+        Assert.Equal(rows, result.Rows.Select(r => r.Row));
     }
 
     [Fact]
@@ -78,9 +81,12 @@ public sealed class CsvReaderTests
     {
         var result = Read("email,Email,department\n");
 
-        Assert.Equal(
-            [new CsvProblem(1, "Email", "This column appears twice."), new CsvProblem(1, "name", "Required column is missing.")],
-            result.Problems);
+        CsvProblem[] expected =
+        [
+            new(1, "Email", "This column appears twice."),
+            new(1, "name", "Required column is missing."),
+        ];
+        Assert.Equal(expected, result.Problems);
     }
 
     [Fact]
@@ -88,8 +94,9 @@ public sealed class CsvReaderTests
     {
         var result = Read("email,name\na@x.test,A\nb@x.test\nc@x.test,C,extra\nd@x.test,D\n");
 
+        int[] badRows = [3, 4];
         Assert.Empty(result.Rows);
-        Assert.Equal([3, 4], result.Problems.Select(p => p.Row));
+        Assert.Equal(badRows, result.Problems.Select(p => p.Row));
         Assert.All(result.Problems, p => Assert.Contains("the header has 2", p.Reason, StringComparison.Ordinal));
     }
 
