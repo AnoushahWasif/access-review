@@ -21,8 +21,8 @@ internal static class AuditEndpoints
 
     /// <summary>Newest first. <paramref name="before"/> is the last seq of the previous page.</summary>
     private static async Task<IResult> ListAsync(
-        AppDbContext db, CancellationToken cancellationToken,
-        long? before = null, int? limit = null, string? targetType = null, Guid? targetId = null)
+        AppDbContext db, long? before = null, int? limit = null, string? targetType = null, Guid? targetId = null,
+        CancellationToken cancellationToken = default)
     {
         var size = limit ?? DefaultPageSize;
         if (size is < 1 or > MaxPageSize || before is < 1)
