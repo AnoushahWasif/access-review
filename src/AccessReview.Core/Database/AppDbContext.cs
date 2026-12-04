@@ -72,6 +72,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             upload.ToTable("uploads");
             upload.Property(u => u.Outcome).HasColumnType("jsonb");
+            // Without this EF doesn't know the order: saved together, the upload could go in
+            // before its job and fail the foreign key.
+            upload.HasOne<Job>().WithOne().HasForeignKey<Upload>(u => u.JobId);
         });
     }
 }
