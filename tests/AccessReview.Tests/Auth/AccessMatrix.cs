@@ -24,6 +24,8 @@ internal static class AccessMatrix
         new("POST /api/v1/invitations/accept",       Anonymous,                 404, 404, 404, 404),
         new("GET /api/v1/users",                     Policies.Admin,            401, 403, 403, 200),
         new("PATCH /api/v1/users/{id:guid}",         Policies.Admin,            401, 403, 403, 400, Url: $"/api/v1/users/{Guid.Empty}"),
+        new("GET /api/v1/audit-events",              Policies.AdminOrAuditor,   401, 403, 200, 200),
+        new("GET /api/v1/audit-events/verify",       Policies.AdminOrAuditor,   401, 403, 200, 200),
         new("ANY /health/live",                      Anonymous,                 200, 200, 200, 200),
         // Last: it ends the caller's session.
         new("POST /api/v1/auth/logout",              Policies.SignedIn,         401, 204, 204, 204),

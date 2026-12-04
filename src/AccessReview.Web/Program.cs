@@ -1,6 +1,7 @@
 using AccessReview.Core.Database;
 using AccessReview.Web;
 using AccessReview.Web.Accounts;
+using AccessReview.Web.Audit;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -53,6 +54,7 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => fa
 app.MapAuthEndpoints();
 app.MapInvitationEndpoints();
 app.MapUserEndpoints();
+app.MapAuditEndpoints();
 
 await app.RunAsync();
 return 0;

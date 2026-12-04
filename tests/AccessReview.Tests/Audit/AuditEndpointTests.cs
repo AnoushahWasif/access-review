@@ -1,0 +1,104 @@
+using System.Net;
+using System.Text.Json;
+using AccessReview.Core.Accounts;
+using AccessReview.Tests.Auth;
+using AccessReview.Tests.Database;
+using static AccessReview.Tests.Audit.AuditDb;
+
+namespace AccessReview.Tests.Audit;
+
+public sealed class AuditEndpointTests(PostgresFixture postgres)
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private async Task<AuthTestApp> StartAsync(int events)
+    {
+        var db = await (await postgres.CreateDatabaseAsync()).MigrateAsync();
+        for (var i = 1; i <= events; i++)
+        {
+            await WriteCommittedAsync(db, "user.disabled", new { i });
+        }
+        var app = new AuthTestApp(db);
+        await app.CreateUserAsync("auditor@example.test", Roles.Auditor);
+        return app;
+    }
+
+    private static async Task<HttpClient> AuditorAsync(AuthTestApp app)
+    {
+        var auditor = app.Browser();
+        await auditor.SignInAsync("auditor@example.test");
+        return auditor;
+    }
+
+    private static async Task<(HttpStatusCode Status, JsonElement Body)> GetAsync(HttpClient browser, string path)
+    {
+        using var response = await browser.GetAsync(Browsing.Url(path), Ct);
+        return (response.StatusCode, await response.JsonAsync());
+    }
+
+    [Fact]
+    public async Task PagesRunNewestFirstAndCarryTheDataAsAnObject()
+    {
+        await using var app = await StartAsync(events: 5);
+        using var auditor = await AuditorAsync(app);
+
+        var (status, first) = await GetAsync(auditor, "/api/v1/audit-events?limit=2");
+        var lastSeq = first[1].GetProperty("seq").GetInt64();
+        var (_, second) = await GetAsync(auditor, $"/api/v1/audit-events?limit=2&before={lastSeq}");
+
+        int[] newest = [5, 4], next = [3, 2];
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal(newest, first.EnumerateArray().Select(e => e.GetProperty("data").GetProperty("i").GetInt32()));
+        Assert.Equal(next, second.EnumerateArray().Select(e => e.GetProperty("data").GetProperty("i").GetInt32()));
+        Assert.Matches("^[0-9a-f]{64}$", first[0].GetProperty("hash").GetString());
+    }
+
+    [Fact]
+    public async Task FilteringByTargetReturnsOnlyThatTarget()
+    {
+        await using var app = await StartAsync(events: 3);
+        using var auditor = await AuditorAsync(app);
+        var target = (await ChainAsync(app.Db))[1].TargetId;
+
+        var (_, body) = await GetAsync(auditor, $"/api/v1/audit-events?targetType=user&targetId={target}");
+
+        Assert.Equal(target, Assert.Single(body.EnumerateArray()).GetProperty("targetId").GetGuid());
+    }
+
+    [Theory]
+    [InlineData("limit=0")]
+    [InlineData("limit=201")]
+    [InlineData("before=0")]
+    [InlineData("before=-5")]
+    public async Task OutOfRangePagingIs400(string query)
+    {
+        await using var app = await StartAsync(events: 1);
+        using var auditor = await AuditorAsync(app);
+
+        var (status, _) = await GetAsync(auditor, $"/api/v1/audit-events?{query}");
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+    }
+
+    [Fact]
+    public async Task VerifyReportsTheHeadAndThenTheBreak()
+    {
+        await using var app = await StartAsync(events: 3);
+        using var auditor = await AuditorAsync(app);
+        var chain = await ChainAsync(app.Db);
+
+        var (_, intact) = await GetAsync(auditor, "/api/v1/audit-events/verify");
+        await using (var owner = await app.Db.OpenAsMigratorAsync())
+        {
+            await Sql.ExecAsync(owner, "UPDATE audit_events SET data = '{\"i\": 9}' WHERE seq = $1", chain[1].Seq);
+        }
+        var (_, broken) = await GetAsync(auditor, "/api/v1/audit-events/verify");
+
+        Assert.True(intact.GetProperty("valid").GetBoolean());
+        Assert.Equal(3, intact.GetProperty("checked").GetInt32());
+        Assert.Equal(Convert.ToHexStringLower(chain[2].Hash), intact.GetProperty("headHash").GetString());
+        Assert.False(broken.GetProperty("valid").GetBoolean());
+        Assert.Equal(chain[1].Seq, broken.GetProperty("brokenAt").GetProperty("seq").GetInt64());
+        Assert.Equal("contents_changed", broken.GetProperty("brokenAt").GetProperty("reason").GetString());
+    }
+}
