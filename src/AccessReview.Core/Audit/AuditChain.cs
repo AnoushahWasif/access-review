@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace AccessReview.Core.Audit;
 
 /// <param name="Checked">How many events were read.</param>
-/// <param name="HeadSeq">The newest event's seq, or null for an empty log.</param>
+/// <param name="HeadSeq">The last event that checked out, or null if none did.</param>
 /// <param name="HeadHash">
-/// The newest event's hash. The chain can't show its own tail being cut off, or a consistent
+/// That event's hash (genesis if none). The chain can't show its own tail being cut off, or a consistent
 /// rewrite by the database owner; comparing this with a copy kept elsewhere can.
 /// </param>
 /// <param name="BrokenAt">The first event that fails, or null if every event checks out.</param>
@@ -64,7 +64,6 @@ public static class AuditChain
         public bool Add(AuditEvent e)
         {
             _count++;
-            _headSeq = e.Seq;
             // The link first: if an earlier event was removed, this one's contents may be fine
             // and "link broken" is the more useful answer.
             if (!e.PrevHash.AsSpan().SequenceEqual(_expectedPrev))
@@ -78,6 +77,7 @@ public static class AuditChain
                 return false;
             }
             _expectedPrev = e.Hash;
+            _headSeq = e.Seq;
             return true;
         }
 
