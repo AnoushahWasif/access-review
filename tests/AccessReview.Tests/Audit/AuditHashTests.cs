@@ -20,7 +20,6 @@ public sealed class AuditHashTests
         TargetId = Target,
         Data = data,
         PrevHash = prev ?? AuditHash.Genesis(),
-        Hash = [],
     };
 
     [Fact]
@@ -61,14 +60,14 @@ public sealed class AuditHashTests
         prev[31] = 1;
         AuditEvent[] changed =
         [
-            new() { Id = Guid.CreateVersion7(), At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At.AddSeconds(1), ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At, ActorUserId = null, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = "user.disabled", TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = "invitation", TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = null, Data = original.Data, PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = """{"role":"admin"}""", PrevHash = original.PrevHash, Hash = [] },
-            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = prev, Hash = [] },
+            new() { Id = Guid.CreateVersion7(), At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At.AddSeconds(1), ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At, ActorUserId = null, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = "user.disabled", TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = "invitation", TargetId = original.TargetId, Data = original.Data, PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = null, Data = original.Data, PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = """{"role":"admin"}""", PrevHash = original.PrevHash },
+            new() { Id = original.Id, At = original.At, ActorUserId = original.ActorUserId, Action = original.Action, TargetType = original.TargetType, TargetId = original.TargetId, Data = original.Data, PrevHash = prev },
         ];
 
         foreach (var e in changed)
