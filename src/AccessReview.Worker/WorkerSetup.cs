@@ -1,0 +1,23 @@
+using AccessReview.Core.Audit;
+using AccessReview.Core.Database;
+using AccessReview.Core.Jobs;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace AccessReview.Worker;
+
+internal static class WorkerSetup
+{
+    public static IServiceCollection AddAccessReviewWorker(this IServiceCollection services, string? connectionString)
+    {
+        // Same rule as the web app: refuse to start rather than fail on the first job.
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException("ConnectionStrings:App is not set.");
+        }
+        services.AddDbContext<AppDbContext>(options => AppDbContext.Configure(options, connectionString));
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<JobQueue>();
+        services.AddScoped<AuditLog>();
+        return services;
+    }
+}
