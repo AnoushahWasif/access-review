@@ -1,3 +1,4 @@
+using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Web;
 using AccessReview.Web.Accounts;
@@ -28,6 +29,7 @@ builder.Services.AddOptions<AppSettings>()
         "App:PublicUrl must be an absolute https URL with no query or fragment.")
     .ValidateOnStart();
 builder.Services.AddScoped<InvitationService>();
+builder.Services.AddScoped<AuditLog>();
 
 var app = builder.Build();
 
