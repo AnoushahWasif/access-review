@@ -9,6 +9,7 @@ using AccessReview.Web.Accounts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using static AccessReview.Tests.Audit.AuditDb;
 
 namespace AccessReview.Tests.Accounts;
 
@@ -185,6 +186,52 @@ public sealed class InvitationTests(PostgresFixture postgres)
             body.GetProperty("enrolment").GetString(), Totp.Code(body.GetProperty("totpSecret").GetString()!, DateTimeOffset.UtcNow));
 
         Assert.Equal(HttpStatusCode.BadRequest, swapped.StatusCode);
+    }
+
+    [Fact]
+    public async Task IssuingAndAcceptingAreAuditedAndTheTokenNeverIs()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var adminId = (await (await admin.MeAsync()).JsonAsync()).GetProperty("id").GetGuid();
+        using var invite = await InviteAsync(admin, "dev@example.test", Roles.Member);
+        var token = TokenFrom((await invite.JsonAsync()).GetProperty("link").GetString()!);
+        using var browser = app.Browser();
+
+        using (var weak = await AcceptAsync(browser, token, "short"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+        }
+        using (var good = await AcceptAsync(browser, token, Password))
+        {
+            Assert.Equal(HttpStatusCode.Created, good.StatusCode);
+        }
+
+        // The failed attempt rolled back with its transaction, so it left nothing.
+        var events = await ChainAsync(app.Db);
+        Assert.Equal(2, events.Count);
+        var (created, accepted) = (events[0], events[1]);
+        Assert.Equal(("invitation.created", adminId), (created.Action, created.ActorUserId!.Value));
+        Assert.Equal("invitation.accepted", accepted.Action);
+        Assert.Equal(created.TargetId, accepted.TargetId);
+        var newUserId = JsonDocument.Parse(accepted.Data).RootElement.GetProperty("userId").GetGuid();
+        Assert.Equal(newUserId, accepted.ActorUserId);
+        Assert.Contains("dev@example.test", created.Data, StringComparison.Ordinal);
+        Assert.All(events, e => Assert.DoesNotContain(token, e.Data, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BootstrapIsAuditedWithNoActorAndARefusedRunWritesNothing()
+    {
+        await using var app = await StartAsync();
+
+        var (first, _) = await BootstrapAsync(app, "admin@example.test");
+        var (second, _) = await BootstrapAsync(app, "admin@example.test");
+
+        Assert.Equal((BootstrapAdminCommand.Ok, BootstrapAdminCommand.Refused), (first, second));
+        var created = Assert.Single(await ChainAsync(app.Db));
+        Assert.Equal("invitation.created", created.Action);
+        Assert.Null(created.ActorUserId);
     }
 
     [Fact]
