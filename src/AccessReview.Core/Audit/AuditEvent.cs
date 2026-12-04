@@ -15,5 +15,6 @@ public sealed class AuditEvent
     public required string Data { get; init; }
 
     public required byte[] PrevHash { get; init; }
-    public required byte[] Hash { get; init; }
+    /// <summary>Set by <see cref="AuditLog"/> once every other field is final.</summary>
+    public byte[] Hash { get; internal set; } = [];
 }
