@@ -1,5 +1,6 @@
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
+using AccessReview.Core.Jobs;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -19,6 +20,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Invitation> Invitations => Set<Invitation>();
 
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+
+    public DbSet<Job> Jobs => Set<Job>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -52,6 +55,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             // GENERATED ALWAYS: the database numbers events, EF must never send a value.
             audit.Property(e => e.Seq).UseIdentityAlwaysColumn();
             audit.Property(e => e.Data).HasColumnType("jsonb");
+        });
+        builder.Entity<Job>(job =>
+        {
+            job.ToTable("jobs");
+            job.Property(j => j.Payload).HasColumnType("jsonb");
         });
     }
 }
