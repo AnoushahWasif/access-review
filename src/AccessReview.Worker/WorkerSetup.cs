@@ -18,6 +18,9 @@ internal static class WorkerSetup
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<JobQueue>();
         services.AddScoped<AuditLog>();
+        // One instance, both run by the host and reachable by tests.
+        services.AddSingleton<WorkerLoop>();
+        services.AddHostedService(provider => provider.GetRequiredService<WorkerLoop>());
         return services;
     }
 }
