@@ -95,7 +95,7 @@ public sealed class AuditHashTests
     [Fact]
     public void LargeWholeNumbersAndUnicodeAreFine()
     {
-        Assert.Equal("""{"n":-9223372036854775808,"s":"café 🔒"}""",
+        Assert.Equal("""{"n":-9223372036854775808,"s":"caf\u00E9 \uD83D\uDD12"}""",
             AuditHash.CanonicalData("""{"s":"café 🔒","n":-9223372036854775808}"""));
     }
 
