@@ -63,7 +63,8 @@ public sealed class PeopleImportTests(PostgresFixture postgres)
 
         var e = Assert.Single(await ChainAsync(db));
         Assert.Equal("people.imported", e.Action);
-        Assert.Contains("\"added\":1", e.Data, StringComparison.Ordinal);
+        // Parsed, not matched as text: jsonb hands it back in its own spacing.
+        Assert.Equal(1, System.Text.Json.JsonDocument.Parse(e.Data).RootElement.GetProperty("added").GetInt32());
         Assert.DoesNotContain("ceo@x.test", e.Data, StringComparison.Ordinal);
         Assert.DoesNotContain("Ada", e.Data, StringComparison.Ordinal);
     }
