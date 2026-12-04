@@ -2,6 +2,7 @@ using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
+using AccessReview.Core.Uploads;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -25,6 +26,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Job> Jobs => Set<Job>();
 
     public DbSet<Person> People => Set<Person>();
+
+    public DbSet<Upload> Uploads => Set<Upload>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -65,5 +68,13 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             job.Property(j => j.Payload).HasColumnType("jsonb");
         });
         builder.Entity<Person>().ToTable("people");
+        builder.Entity<Upload>(upload =>
+        {
+            upload.ToTable("uploads");
+            upload.Property(u => u.Outcome).HasColumnType("jsonb");
+            // Without this EF doesn't know the order: saved together, the upload could go in
+            // before its job and fail the foreign key.
+            upload.HasOne<Job>().WithOne().HasForeignKey<Upload>(u => u.JobId);
+        });
     }
 }
