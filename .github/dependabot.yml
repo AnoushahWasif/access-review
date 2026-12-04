@@ -8,10 +8,11 @@ updates:
     cooldown:
       default-days: 7
     groups:
-      # ASP.NET Core packages ship together and must move together.
+      # ASP.NET Core and the runtime's Microsoft.Extensions packages ship together and must move together.
       aspnetcore:
         patterns:
           - "Microsoft.AspNetCore.*"
+          - "Microsoft.Extensions.*"
       # The EF Core provider is built against one Npgsql major; they move together.
       data-access:
         patterns:
@@ -21,6 +22,8 @@ updates:
     ignore:
       # These version with the runtime: 11.x goes with .NET 11, a planned move, not a bump.
       - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Npgsql*"
         update-types: ["version-update:semver-major"]
