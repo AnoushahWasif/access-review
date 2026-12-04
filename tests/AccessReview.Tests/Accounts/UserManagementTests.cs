@@ -2,10 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using static AccessReview.Tests.Audit.AuditDb;
 
 namespace AccessReview.Tests.Accounts;
 
@@ -247,5 +249,50 @@ public sealed class UserManagementTests(PostgresFixture postgres)
         var stillActive = new[] { await ReloadAsync(app, firstId), await ReloadAsync(app, secondId) }
             .Count(u => u.DisabledAt is null);
         Assert.Equal(1, stillActive);
+    }
+
+    [Fact]
+    public async Task ARoleChangeAndADisableAreBothAuditedWithTheActor()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+        var adminId = (await (await admin.MeAsync()).JsonAsync()).GetProperty("id").GetGuid();
+        var (member, _) = await app.CreateUserAsync("member@example.test");
+
+        using (var response = await PatchAsync(admin, member.Id, new { role = "auditor", disabled = true }))
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        var events = await ChainAsync(app.Db);
+        string[] actions = ["user.role_changed", "user.disabled"];
+        Assert.Equal(actions, events.Select(e => e.Action));
+        Assert.All(events, e => Assert.Equal((adminId, member.Id), (e.ActorUserId!.Value, e.TargetId!.Value)));
+        var data = JsonDocument.Parse(events[0].Data).RootElement;
+        Assert.Equal(("member", "auditor"), (data.GetProperty("from").GetString(), data.GetProperty("to").GetString()));
+        Assert.True(AuditChain.Verify(events).Valid);
+    }
+
+    [Fact]
+    public async Task RefusedAndNoOpChangesWriteNothing()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+        var adminId = (await (await admin.MeAsync()).JsonAsync()).GetProperty("id").GetGuid();
+        var (member, _) = await app.CreateUserAsync("member@example.test");
+
+        (Guid Id, object Body)[] refused =
+        [
+            (adminId, new { role = "member" }),
+            (member.Id, new { role = "admin" }),
+            (member.Id, new { role = "owner" }),
+            (member.Id, new { role = "member", disabled = false }),
+        ];
+        foreach (var (id, body) in refused)
+        {
+            using var response = await PatchAsync(admin, id, body);
+        }
+
+        Assert.Empty(await ChainAsync(app.Db));
     }
 }
