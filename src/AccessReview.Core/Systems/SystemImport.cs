@@ -68,7 +68,12 @@ public sealed class SystemImport(AppDbContext db, AuditLog audit, TimeProvider t
 
         var counts = new Dictionary<string, int>
         {
-            [AccountsAdded] = 0, [AccountsUpdated] = 0, [GrantsAdded] = 0, [GrantsKept] = 0, [GrantsReturned] = 0, [GrantsRemoved] = 0,
+            [AccountsAdded] = 0,
+            [AccountsUpdated] = 0,
+            [GrantsAdded] = 0,
+            [GrantsKept] = 0,
+            [GrantsReturned] = 0,
+            [GrantsRemoved] = 0,
         };
         foreach (var rows in file.Grants.GroupBy(g => g.AccountId))
         {
