@@ -72,14 +72,15 @@ public sealed class SystemImportTests(PostgresFixture postgres)
         var outcome = await ImportAsync(db, system, "A1,alice.smith,,ReadOnly,,\n");
 
         Assert.Equal((0, 1, 1), (outcome.Counts[SystemImport.AccountsAdded], outcome.Counts[SystemImport.AccountsUpdated], outcome.Counts[SystemImport.GrantsKept]));
-        Assert.Equal([("alice.smith", "ReadOnly", false)], await GrantsAsync(db));
+        (string, string, bool)[] renamed = [("alice.smith", "ReadOnly", false)];
+        Assert.Equal(renamed, await GrantsAsync(db));
     }
 
     [Fact]
     public async Task AMissingGrantIsMarkedRemovedAndComesBackOnTheSameRow()
     {
         var (db, system) = await NewSystemAsync();
-        await ImportAsync(db, system, "A1,alice,,Admin,true,\n" + Accounts(5));
+        await ImportAsync(db, system, "X1,alice,,Admin,true,\n" + Accounts(5));
         Guid adminGrant;
         await using (var context = Context(db))
         {
@@ -87,7 +88,7 @@ public sealed class SystemImportTests(PostgresFixture postgres)
         }
 
         var removed = await ImportAsync(db, system, Accounts(5));
-        var back = await ImportAsync(db, system, "A1,alice,,Admin,true,\n" + Accounts(5));
+        var back = await ImportAsync(db, system, "X1,alice,,Admin,true,\n" + Accounts(5));
 
         Assert.Equal(1, removed.Counts[SystemImport.GrantsRemoved]);
         Assert.Equal(1, back.Counts[SystemImport.GrantsReturned]);
@@ -95,7 +96,7 @@ public sealed class SystemImportTests(PostgresFixture postgres)
         var grant = await check.Grants.SingleAsync(g => g.Id == adminGrant, Ct);
         Assert.Null(grant.RemovedAt);
         Assert.Equal(3, await check.SyncRuns.CountAsync(Ct));
-        Assert.Equal(7, await check.Grants.CountAsync(Ct));
+        Assert.Equal(6, await check.Grants.CountAsync(Ct));
     }
 
     [Fact]
