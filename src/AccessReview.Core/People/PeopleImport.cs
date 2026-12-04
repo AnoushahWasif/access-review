@@ -24,7 +24,11 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider t
             return ImportOutcome.Rejected(file.Problems, file.MoreProblems) with { Warnings = file.Warnings };
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Joins the caller's transaction if there is one, so the import job can store the
+        // outcome in the same commit as the import; otherwise uses its own.
+        await using var own = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         // Two imports at once would each mark the other's new people as left.
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215317)", cancellationToken);
 
@@ -108,7 +112,10 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider t
         };
         // Counts only: the log can never be erased, so no names or emails go in it (#52).
         await audit.WriteAsync(actorUserId, "people.imported", "upload", uploadId, counts, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (own is not null)
+        {
+            await own.CommitAsync(cancellationToken);
+        }
         return new ImportOutcome(ImportStatus.Applied, [], file.Warnings, counts);
     }
 
