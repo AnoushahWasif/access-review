@@ -2,6 +2,7 @@ using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
+using AccessReview.Core.Systems;
 using AccessReview.Core.Uploads;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
@@ -28,6 +29,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Person> People => Set<Person>();
 
     public DbSet<Upload> Uploads => Set<Upload>();
+
+    public DbSet<ConnectedSystem> Systems => Set<ConnectedSystem>();
+
+    public DbSet<SyncRun> SyncRuns => Set<SyncRun>();
+
+    public DbSet<Account> Accounts => Set<Account>();
+
+    public DbSet<Entitlement> Entitlements => Set<Entitlement>();
+
+    public DbSet<Grant> Grants => Set<Grant>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -68,6 +79,24 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             job.Property(j => j.Payload).HasColumnType("jsonb");
         });
         builder.Entity<Person>().ToTable("people");
+        builder.Entity<ConnectedSystem>().ToTable("systems");
+        builder.Entity<SyncRun>(run =>
+        {
+            run.ToTable("sync_runs");
+            run.Property(r => r.Counts).HasColumnType("jsonb");
+        });
+        builder.Entity<Account>().ToTable("accounts");
+        builder.Entity<Entitlement>().ToTable("entitlements");
+        builder.Entity<Grant>(grant =>
+        {
+            grant.ToTable("grants");
+            // Inserted in the same SaveChanges as their accounts, entitlements and sync run.
+            grant.HasOne<Account>().WithMany().HasForeignKey(g => g.AccountId);
+            grant.HasOne<Entitlement>().WithMany().HasForeignKey(g => g.EntitlementId);
+            grant.HasOne<SyncRun>().WithMany().HasForeignKey(g => g.FirstSeenSyncId);
+            grant.HasOne<SyncRun>().WithMany().HasForeignKey(g => g.LastSeenSyncId);
+            grant.HasOne<SyncRun>().WithMany().HasForeignKey(g => g.RemovedBySyncId);
+        });
         builder.Entity<Upload>(upload =>
         {
             upload.ToTable("uploads");

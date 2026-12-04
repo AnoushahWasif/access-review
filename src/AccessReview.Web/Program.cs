@@ -7,6 +7,7 @@ using AccessReview.Web.Audit;
 using AccessReview.Web.Auth;
 using AccessReview.Web.Jobs;
 using AccessReview.Web.People;
+using AccessReview.Web.Systems;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -63,6 +64,7 @@ app.MapUserEndpoints();
 app.MapAuditEndpoints();
 app.MapPeopleEndpoints();
 app.MapJobEndpoints();
+app.MapSystemEndpoints();
 
 await app.RunAsync();
 return 0;

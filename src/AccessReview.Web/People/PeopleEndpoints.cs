@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using System.Security.Cryptography;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
@@ -38,22 +37,8 @@ internal static class PeopleEndpoints
             return error!;
         }
 
-        var uploadId = Guid.CreateVersion7();
-        var job = jobs.Enqueue(PeopleImportJob.JobKind, new { uploadId });
-        db.Uploads.Add(new Upload
-        {
-            Id = uploadId,
-            Kind = Upload.People,
-            FileName = file.FileName,
-            Sha256 = SHA256.HashData(file.Content),
-            Content = file.Content,
-            Confirm = file.Confirm,
-            UploadedBy = Guid.Parse(users.GetUserId(principal)!),
-            JobId = job.Id,
-        });
-        // One SaveChanges: the upload and its job commit together.
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Accepted($"/api/v1/jobs/{job.Id}", new UploadAccepted(job.Id, uploadId));
+        return await UploadStore.QueueAsync(db, jobs, file, Upload.People, null, PeopleImportJob.JobKind,
+            Guid.Parse(users.GetUserId(principal)!), cancellationToken);
     }
 
     private static async Task<IResult> ListAsync(
@@ -84,8 +69,6 @@ internal static class PeopleEndpoints
         return Results.Ok(new PersonPage(items, total, number, size));
     }
 }
-
-internal sealed record UploadAccepted(Guid JobId, Guid UploadId);
 
 internal sealed record PersonView(
     Guid Id, string EmployeeId, string Email, string Name, string? Department, Guid? ManagerId, string Status, DateOnly? EndedOn);

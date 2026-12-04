@@ -1,0 +1,109 @@
+using System.Security.Claims;
+using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
+using AccessReview.Core.Database;
+using AccessReview.Core.Jobs;
+using AccessReview.Core.Systems;
+using AccessReview.Core.Uploads;
+using AccessReview.Web.Auth;
+using AccessReview.Web.Uploads;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace AccessReview.Web.Systems;
+
+internal static class SystemEndpoints
+{
+    public static RouteGroupBuilder MapSystemEndpoints(this IEndpointRouteBuilder app)
+    {
+        var systems = app.MapGroup("/api/v1/systems");
+        systems.MapPost("", CreateAsync).RequireAuthorization(Policies.Admin);
+        systems.MapGet("", ListAsync).RequireAuthorization(Policies.AdminOrAuditor);
+        systems.MapPost("/{id:guid}/import", ImportAsync)
+            .RequireAuthorization(Policies.Admin)
+            .RequireRateLimiting(AuthSetup.JobRateLimit);
+        return systems;
+    }
+
+    /// <summary>CSV systems only for now; a GitHub system is created when its app is installed (day 8).</summary>
+    private static async Task<IResult> CreateAsync(
+        CreateSystemRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
+        AuditLog audit, CancellationToken cancellationToken)
+    {
+        var name = request.Name?.Trim() ?? "";
+        if (name.Length is 0 or > 100 || request.Kind != ConnectedSystem.Csv)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["name"] = ["Give a name of up to 100 characters, and kind 'csv'."],
+            });
+        }
+        if (request.OwnerUserId is { } owner
+            && !await db.Users.AnyAsync(u => u.Id == owner && u.DisabledAt == null, cancellationToken))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["ownerUserId"] = ["The owner must be an active user."],
+            });
+        }
+
+        var system = new ConnectedSystem { Name = name, Kind = ConnectedSystem.Csv, OwnerUserId = request.OwnerUserId };
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        db.Systems.Add(system);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // The unique index decides, so two admins creating the same name at once can't both win.
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "A system with that name exists");
+        }
+        await audit.WriteAsync(Guid.Parse(users.GetUserId(principal)!), "system.created", "system", system.Id,
+            new { system.Name, system.Kind }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Created($"/api/v1/systems/{system.Id}", View(system, null));
+    }
+
+    private static async Task<IResult> ListAsync(AppDbContext db, CancellationToken cancellationToken)
+    {
+        var systems = await db.Systems.AsNoTracking().OrderBy(s => s.Name).ToListAsync(cancellationToken);
+        var lastSync = await db.SyncRuns.AsNoTracking()
+            .Where(r => r.Status == SyncRun.Succeeded)
+            .GroupBy(r => r.SystemId)
+            .Select(g => new { SystemId = g.Key, At = g.Max(r => r.FinishedAt) })
+            .ToDictionaryAsync(g => g.SystemId, g => g.At, cancellationToken);
+        return Results.Ok(systems.Select(s => View(s, lastSync.GetValueOrDefault(s.Id))));
+    }
+
+    private static async Task<IResult> ImportAsync(
+        Guid id, HttpRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
+        JobQueue jobs, CancellationToken cancellationToken)
+    {
+        var system = await db.Systems.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (system is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such system");
+        }
+        if (system.Kind != ConnectedSystem.Csv)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "This system syncs from GitHub, not from uploads");
+        }
+
+        var (file, error) = await UploadForm.ReadAsync(request, cancellationToken);
+        if (file is null)
+        {
+            return error!;
+        }
+        return await UploadStore.QueueAsync(db, jobs, file, Upload.System, system.Id, SystemImportJob.JobKind,
+            Guid.Parse(users.GetUserId(principal)!), cancellationToken);
+    }
+
+    private static SystemView View(ConnectedSystem s, DateTimeOffset? lastSyncAt) =>
+        new(s.Id, s.Name, s.Kind, s.OwnerUserId, s.CreatedAt, lastSyncAt);
+}
+
+internal sealed record CreateSystemRequest(string? Name, string? Kind, Guid? OwnerUserId);
+
+internal sealed record SystemView(Guid Id, string Name, string Kind, Guid? OwnerUserId, DateTimeOffset CreatedAt, DateTimeOffset? LastSyncAt);
