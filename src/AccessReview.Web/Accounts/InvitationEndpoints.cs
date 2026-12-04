@@ -23,7 +23,7 @@ internal static class InvitationEndpoints
 
     private static async Task<IResult> InviteAsync(
         InviteRequest request, ClaimsPrincipal principal, InvitationService invitations, UserManager<AppUser> users,
-        CancellationToken cancellationToken)
+        AppDbContext db, CancellationToken cancellationToken)
     {
         var email = request.Email?.Trim() ?? "";
         if (email.Length is < 3 or > 320 || !email.Contains('@', StringComparison.Ordinal)
@@ -40,7 +40,9 @@ internal static class InvitationEndpoints
         }
 
         var createdBy = Guid.Parse(users.GetUserId(principal)!);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var issued = await invitations.IssueAsync(email, request.Role!, createdBy, InvitationService.InvitationLifetime, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         // Shown once: only the token's hash is kept.
         return Results.Created((string?)null, new InvitationLink(issued.Link, issued.ExpiresAt));
     }
