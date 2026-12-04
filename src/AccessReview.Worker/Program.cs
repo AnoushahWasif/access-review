@@ -1,0 +1,13 @@
+namespace AccessReview.Worker;
+
+// A named class rather than top-level statements: the test project references both apps, and
+// two top-level Programs would both be the global "Program".
+internal static class Program
+{
+    public static async Task Main(string[] args)
+    {
+        var builder = Host.CreateApplicationBuilder(args);
+        builder.Services.AddAccessReviewWorker(builder.Configuration.GetConnectionString("App"));
+        await builder.Build().RunAsync();
+    }
+}

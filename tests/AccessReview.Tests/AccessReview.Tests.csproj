@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\AccessReview.Web\AccessReview.Web.csproj" />
+    <ProjectReference Include="..\..\src\AccessReview.Worker\AccessReview.Worker.csproj" />
   </ItemGroup>
 
   <ItemGroup>
