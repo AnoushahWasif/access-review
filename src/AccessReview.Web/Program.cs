@@ -1,9 +1,11 @@
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
+using AccessReview.Core.Jobs;
 using AccessReview.Web;
 using AccessReview.Web.Accounts;
 using AccessReview.Web.Audit;
 using AccessReview.Web.Auth;
+using AccessReview.Web.People;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -30,6 +32,7 @@ builder.Services.AddOptions<AppSettings>()
     .ValidateOnStart();
 builder.Services.AddScoped<InvitationService>();
 builder.Services.AddScoped<AuditLog>();
+builder.Services.AddScoped<JobQueue>();
 
 var app = builder.Build();
 
@@ -57,6 +60,7 @@ app.MapAuthEndpoints();
 app.MapInvitationEndpoints();
 app.MapUserEndpoints();
 app.MapAuditEndpoints();
+app.MapPeopleEndpoints();
 
 await app.RunAsync();
 return 0;
