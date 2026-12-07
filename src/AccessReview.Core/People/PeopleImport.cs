@@ -1,6 +1,7 @@
 using System.Globalization;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
+using AccessReview.Core.Systems;
 using AccessReview.Core.Uploads;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,6 +15,7 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider t
     public const string Unchanged = "unchanged";
     public const string MarkedLeft = "markedLeft";
     public const string Returned = "returned";
+    public const string AccountsLinked = "accountsLinked";
 
     public async Task<ImportOutcome> ApplyAsync(
         ParsedPeople file, bool confirm, Guid? actorUserId, Guid? uploadId, CancellationToken cancellationToken)
@@ -100,6 +102,10 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider t
         }
         await db.SaveChangesAsync(cancellationToken);
 
+        // Emails may have changed: automatic account links follow them in every system (S6).
+        var linked = await new AccountLinker(db).LinkByEmailAsync(null, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+
         var added = addedIds.Count;
         var updated = changed.Count(id => inFile.ContainsKey(id) && !addedIds.Contains(id));
         var counts = new Dictionary<string, int>
@@ -109,6 +115,7 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider t
             [Unchanged] = file.People.Count - added - updated,
             [MarkedLeft] = left,
             [Returned] = returned,
+            [AccountsLinked] = linked,
         };
         // Counts only: the log can never be erased, so no names or emails go in it (#52).
         await audit.WriteAsync(actorUserId, "people.imported", "upload", uploadId, counts, cancellationToken);

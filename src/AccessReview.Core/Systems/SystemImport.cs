@@ -17,6 +17,7 @@ public sealed class SystemImport(AppDbContext db, AuditLog audit, TimeProvider t
     public const string GrantsKept = GrantSync.GrantsKept;
     public const string GrantsReturned = GrantSync.GrantsReturned;
     public const string GrantsRemoved = GrantSync.GrantsRemoved;
+    public const string AccountsLinked = "accountsLinked";
 
     private readonly GrantSync _sync = new(db);
 
@@ -61,6 +62,9 @@ public sealed class SystemImport(AppDbContext db, AuditLog audit, TimeProvider t
         var run = new SyncRun { SystemId = systemId, Source = SyncRun.CsvUpload, UploadedFileSha256 = fileSha256, StartedAt = now };
         db.SyncRuns.Add(run);
         var counts = _sync.Apply(state, systemId, incoming, run, now);
+
+        await db.SaveChangesAsync(cancellationToken);
+        counts[AccountsLinked] = await new AccountLinker(db).LinkByEmailAsync(systemId, cancellationToken);
 
         run.Status = SyncRun.Succeeded;
         run.FinishedAt = now;

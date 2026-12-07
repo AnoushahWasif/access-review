@@ -32,6 +32,8 @@ internal static class AccessMatrix
         new("POST /api/v1/systems",                  Policies.Admin,            401, 403, 403, 400),
         new("GET /api/v1/systems",                   Policies.AdminOrAuditor,   401, 403, 200, 200),
         new("POST /api/v1/systems/{id:guid}/import", Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/systems/{Guid.Empty}/import"),
+        new("GET /api/v1/accounts",                  Policies.Admin,            401, 403, 403, 200),
+        new("PUT /api/v1/accounts/{id:guid}/person", Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/accounts/{Guid.Empty}/person"),
         new("ANY /health/live",                      Anonymous,                 200, 200, 200, 200),
         // Last: it ends the caller's session.
         new("POST /api/v1/auth/logout",              Policies.SignedIn,         401, 204, 204, 204),

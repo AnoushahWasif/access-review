@@ -65,6 +65,7 @@ app.MapAuditEndpoints();
 app.MapPeopleEndpoints();
 app.MapJobEndpoints();
 app.MapSystemEndpoints();
+app.MapAccountEndpoints();
 
 await app.RunAsync();
 return 0;
