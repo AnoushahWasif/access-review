@@ -15,9 +15,15 @@ public sealed class AccountLinker(AppDbContext db)
     /// </summary>
     public async Task<int> LinkByEmailAsync(Guid? systemId, CancellationToken cancellationToken)
     {
-        var accounts = await db.Accounts
-            .Where(a => (systemId == null || a.SystemId == systemId) && (a.LinkSource == null || a.LinkSource == Email))
-            .ToListAsync(cancellationToken);
+        // FOR UPDATE: an Admin's manual link committed meanwhile either waits for us, or makes the
+        // row drop out of this query when Postgres re-checks it, so we never overwrite it.
+        var accounts = systemId is { } id
+            ? await db.Accounts.FromSql($"""
+                SELECT * FROM accounts WHERE system_id = {id} AND (link_source IS NULL OR link_source = 'email') FOR UPDATE
+                """).ToListAsync(cancellationToken)
+            : await db.Accounts.FromSql($"""
+                SELECT * FROM accounts WHERE link_source IS NULL OR link_source = 'email' FOR UPDATE
+                """).ToListAsync(cancellationToken);
         if (accounts.Count == 0)
         {
             return 0;
