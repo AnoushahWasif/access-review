@@ -1,0 +1,13 @@
+{
+  "name": "Access Review",
+  "url": "https://github.com/AnoushahWasif/access-review",
+  "description": "Reads organisation members, outside collaborators and teams for quarterly access reviews. Read-only.",
+  "public": false,
+  "hook_attributes": {
+    "active": false
+  },
+  "default_permissions": {
+    "members": "read"
+  },
+  "default_events": []
+}
