@@ -29,9 +29,10 @@ public sealed partial class GitHubClient(HttpClient http, GitHubAppKey key, GitH
 
     /// <summary>
     /// The longest a sync will sit waiting for a rate limit to reset. Past that it fails cleanly and
-    /// changes nothing (SR13), rather than holding a job lease for an hour.
+    /// changes nothing (SR13). Kept under the 5-minute job lease: a longer wait would let another
+    /// worker claim the same sync and run it alongside this one, until leases are renewed (#55).
     /// </summary>
-    public static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(3);
 
     /// <summary>GitHub's advice when a secondary limit gives no retry-after: wait at least a minute.</summary>
     public static readonly TimeSpan SecondaryLimitWait = TimeSpan.FromMinutes(1);
