@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Runtime.CompilerServices;
@@ -23,12 +24,29 @@ public sealed partial class GitHubClient(HttpClient http, GitHubAppKey key, GitH
     /// <summary>Renew a token this long before GitHub says it expires, so a long sync doesn't hit the edge.</summary>
     public static readonly TimeSpan TokenMargin = TimeSpan.FromMinutes(5);
 
+    /// <summary>Tries per request, counting the first: rate-limit waits and server-error retries share it.</summary>
+    public const int MaxAttempts = 4;
+
+    /// <summary>
+    /// The longest a sync will sit waiting for a rate limit to reset. Past that it fails cleanly and
+    /// changes nothing (SR13), rather than holding a job lease for an hour.
+    /// </summary>
+    public static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(15);
+
+    /// <summary>GitHub's advice when a secondary limit gives no retry-after: wait at least a minute.</summary>
+    public static readonly TimeSpan SecondaryLimitWait = TimeSpan.FromMinutes(1);
+
+    public static readonly TimeSpan FirstBackoff = TimeSpan.FromSeconds(2);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
     };
 
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
+
+    /// <summary>How the client waits. Tests swap it to record waits instead of sleeping.</summary>
+    internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = (wait, token) => Task.Delay(wait, time, token);
     private readonly Dictionary<long, (string Token, DateTimeOffset ExpiresAt)> _tokens = [];
 
     public async Task<T> GetAsync<T>(long installationId, string path, CancellationToken cancellationToken)
@@ -73,9 +91,28 @@ public sealed partial class GitHubClient(HttpClient http, GitHubAppKey key, GitH
                 return cached.Token;
             }
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, Url($"app/installations/{installationId}/access_tokens"));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.CreateJwt(settings.AppId, now));
-            using var response = await SendRawAsync(request, cancellationToken);
+            var url = Url($"app/installations/{installationId}/access_tokens");
+            HttpResponseMessage response;
+            try
+            {
+                response = await SendRawAsync(() =>
+                {
+                    var request = new HttpRequestMessage(HttpMethod.Post, url);
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.CreateJwt(settings.AppId, time.GetUtcNow()));
+                    return request;
+                }, cancellationToken);
+            }
+            catch (GitHubException e) when (e.Status == HttpStatusCode.Unauthorized)
+            {
+                throw new GitHubException(
+                    "GitHub refused the App's credentials. Check GitHub:AppId, that the key file is the App's current key, and that this server's clock is right.",
+                    e);
+            }
+            catch (GitHubException e) when (e.Status == HttpStatusCode.NotFound)
+            {
+                throw new GitHubException("The GitHub App isn't installed on this organisation any more. Install it again, then sync.", e);
+            }
+            using var owned = response;
             var body = (await response.Content.ReadFromJsonAsync<InstallationToken>(Json, cancellationToken))!;
 
             // The app is read-only by design (decision 4, SR16). An installation that grants more
@@ -98,28 +135,115 @@ public sealed partial class GitHubClient(HttpClient http, GitHubAppKey key, GitH
     private async Task<HttpResponseMessage> SendAsync(long installationId, Uri url, CancellationToken cancellationToken)
     {
         var token = await InstallationTokenAsync(installationId, cancellationToken);
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        return await SendRawAsync(request, cancellationToken);
+        return await SendRawAsync(() =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            return request;
+        }, cancellationToken);
     }
 
-    private async Task<HttpResponseMessage> SendRawAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sends a request built fresh for each try, waiting out rate limits and retrying server errors
+    /// (threat D2). Anything else, or running out of tries, is a <see cref="GitHubException"/>.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendRawAsync(Func<HttpRequestMessage> build, CancellationToken cancellationToken)
     {
-        request.Headers.Accept.ParseAdd("application/vnd.github+json");
-        request.Headers.Add("X-GitHub-Api-Version", ApiVersion);
-        request.Headers.UserAgent.ParseAdd("access-review");
-        var response = await http.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        for (var attempt = 1; ; attempt++)
         {
+            using var request = build();
+            request.Headers.Accept.ParseAdd("application/vnd.github+json");
+            request.Headers.Add("X-GitHub-Api-Version", ApiVersion);
+            request.Headers.UserAgent.ParseAdd("access-review");
+            var what = $"{request.Method} {request.RequestUri?.AbsolutePath}";
+
+            HttpResponseMessage response;
+            try
+            {
+                response = await http.SendAsync(request, cancellationToken);
+            }
+            catch (HttpRequestException e)
+            {
+                if (attempt == MaxAttempts)
+                {
+                    throw new GitHubException($"Couldn't reach GitHub for {what} after {MaxAttempts} tries.", e);
+                }
+                await Delay(Backoff(attempt), cancellationToken);
+                continue;
+            }
+            if (response.IsSuccessStatusCode)
+            {
+                return response;
+            }
+
             var status = response.StatusCode;
+            var (wait, reason) = await RetryAfterAsync(response, attempt, cancellationToken);
             response.Dispose();
-            // The path only: query strings can carry ids, and the request never holds the token in the URL.
-            throw new GitHubException(
-                string.Create(CultureInfo.InvariantCulture, $"GitHub answered {(int)status} to {request.Method} {request.RequestUri?.AbsolutePath}."),
-                status);
+            if (wait is null || attempt == MaxAttempts)
+            {
+                // The path only: the token is in a header, never in the URL or this message.
+                throw new GitHubException(
+                    string.Create(CultureInfo.InvariantCulture, $"GitHub answered {(int)status} to {what}.{(reason is null ? "" : " " + reason)}"),
+                    status);
+            }
+            await Delay(wait.Value, cancellationToken);
         }
-        return response;
     }
+
+    /// <summary>How long to wait before trying again, or null if this response isn't worth retrying.</summary>
+    private async Task<(TimeSpan? Wait, string? Reason)> RetryAfterAsync(
+        HttpResponseMessage response, int attempt, CancellationToken cancellationToken)
+    {
+        var status = (int)response.StatusCode;
+        if (status >= 500)
+        {
+            return (Backoff(attempt), null);
+        }
+        if (status is not (403 or 429))
+        {
+            return (null, null);
+        }
+
+        TimeSpan wait;
+        if (response.Headers.RetryAfter is { } retryAfter)
+        {
+            // A secondary limit: GitHub says exactly how long.
+            wait = retryAfter.Delta ?? (retryAfter.Date is { } date ? date - time.GetUtcNow() : SecondaryLimitWait);
+        }
+        else if (Header(response, "x-ratelimit-remaining") == "0"
+            && long.TryParse(Header(response, "x-ratelimit-reset"), NumberStyles.None, CultureInfo.InvariantCulture, out var reset))
+        {
+            // The primary hourly limit: wait for the reset, plus a second for clock edges.
+            wait = DateTimeOffset.FromUnixTimeSeconds(reset) - time.GetUtcNow() + TimeSpan.FromSeconds(1);
+        }
+        else if (status == 429
+            || (await response.Content.ReadAsStringAsync(cancellationToken)).Contains("secondary rate limit", StringComparison.OrdinalIgnoreCase))
+        {
+            wait = SecondaryLimitWait;
+        }
+        else
+        {
+            // A plain 403: missing permission, not a limit. Retrying won't change it.
+            return (null, null);
+        }
+
+        if (wait < TimeSpan.Zero)
+        {
+            wait = TimeSpan.Zero;
+        }
+        if (wait > MaxWait)
+        {
+            var at = (time.GetUtcNow() + wait).ToString("u", CultureInfo.InvariantCulture);
+            return (null, $"Rate limited until {at}; the sync stopped and changed nothing. Run it again after that.");
+        }
+        return (wait, null);
+    }
+
+    private static string? Header(HttpResponseMessage response, string name) =>
+        response.Headers.TryGetValues(name, out var values) ? values.FirstOrDefault() : null;
+
+    /// <summary>2 s, 4 s, 8 s.</summary>
+    private static TimeSpan Backoff(int attempt) => FirstBackoff * Math.Pow(2, attempt - 1);
 
     public void Dispose() => _tokenLock.Dispose();
 
