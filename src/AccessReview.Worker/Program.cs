@@ -1,3 +1,5 @@
+using AccessReview.Core.GitHub;
+
 namespace AccessReview.Worker;
 
 // A named class rather than top-level statements: the test project references both apps, and
@@ -8,6 +10,7 @@ internal static class Program
     {
         var builder = Host.CreateApplicationBuilder(args);
         builder.Services.AddAccessReviewWorker(builder.Configuration.GetConnectionString("App"));
+        builder.Services.AddGitHub(builder.Configuration.GetSection("GitHub").Get<GitHubSettings>());
         await builder.Build().RunAsync();
     }
 }
