@@ -39,6 +39,18 @@ internal sealed class FakeGitHub : HttpMessageHandler
         return this;
     }
 
+    /// <summary>The next request to this route fails as if the network dropped.</summary>
+    public FakeGitHub Unreachable(string method, string pathAndQuery)
+    {
+        var key = $"{method} {pathAndQuery}";
+        if (!_routes.TryGetValue(key, out var queue))
+        {
+            _routes[key] = queue = new Queue<Func<HttpResponseMessage>>();
+        }
+        queue.Enqueue(() => throw new HttpRequestException("Connection reset by peer"));
+        return this;
+    }
+
     /// <summary>A read-only installation token valid for an hour from <paramref name="now"/>.</summary>
     public FakeGitHub WithToken(DateTimeOffset now, string token = "installation-token-1", string permissions = """{"members":"read","metadata":"read"}""") =>
         On("POST", $"/app/installations/{Installation}/access_tokens", HttpStatusCode.Created,
