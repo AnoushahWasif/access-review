@@ -1,7 +1,9 @@
 using System.Security.Claims;
+using System.Text.Json;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
+using AccessReview.Core.GitHub;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.Systems;
 using AccessReview.Core.Uploads;
@@ -23,6 +25,10 @@ internal static class SystemEndpoints
         systems.MapPost("/{id:guid}/import", ImportAsync)
             .RequireAuthorization(Policies.Admin)
             .RequireRateLimiting(AuthSetup.JobRateLimit);
+        systems.MapPost("/{id:guid}/sync", SyncAsync)
+            .RequireAuthorization(Policies.Admin)
+            .RequireRateLimiting(AuthSetup.JobRateLimit);
+        systems.MapGet("/{id:guid}/sync-runs", SyncRunsAsync).RequireAuthorization(Policies.AdminOrAuditor);
         return systems;
     }
 
@@ -34,7 +40,7 @@ internal static class SystemEndpoints
         var name = request.Name?.Trim() ?? "";
         var github = request.Kind == ConnectedSystem.GitHub;
         if (name.Length is 0 or > 100 || (request.Kind != ConnectedSystem.Csv && !github)
-            || github != request.InstallationId is > 0)
+            || github != (request.InstallationId is > 0))
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
@@ -113,9 +119,60 @@ internal static class SystemEndpoints
             Guid.Parse(users.GetUserId(principal)!), cancellationToken);
     }
 
+    /// <summary>Queues a GitHub fetch. One at a time per system: 409 while one is queued or running.</summary>
+    private static async Task<IResult> SyncAsync(
+        Guid id, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, JobQueue jobs,
+        CancellationToken cancellationToken)
+    {
+        var system = await db.Systems.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (system is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such system");
+        }
+        if (system.Kind != ConnectedSystem.GitHub)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "CSV systems sync by uploading a file");
+        }
+
+        var running = await db.SyncRuns.AnyAsync(r => r.SystemId == id && r.Status == SyncRun.Running, cancellationToken);
+        // Few jobs are ever pending, so reading their payloads here is cheap.
+        var pending = (await db.Jobs.AsNoTracking()
+                .Where(j => j.Kind == GitHubSyncJob.JobKind && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running))
+                .Select(j => j.Payload).ToListAsync(cancellationToken))
+            .Any(payload => payload.Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
+        if (running || pending)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "A sync of this system is already queued or running");
+        }
+
+        var job = jobs.Enqueue(GitHubSyncJob.JobKind, new { systemId = id, requestedBy = Guid.Parse(users.GetUserId(principal)!) });
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Accepted($"/api/v1/jobs/{job.Id}", new SyncQueued(job.Id));
+    }
+
+    private static async Task<IResult> SyncRunsAsync(Guid id, AppDbContext db, CancellationToken cancellationToken)
+    {
+        if (!await db.Systems.AnyAsync(s => s.Id == id, cancellationToken))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such system");
+        }
+        var runs = await db.SyncRuns.AsNoTracking().Where(r => r.SystemId == id)
+            .OrderByDescending(r => r.StartedAt).Take(50).ToListAsync(cancellationToken);
+        return Results.Ok(runs.Select(r =>
+        {
+            using var counts = JsonDocument.Parse(r.Counts);
+            return new SyncRunView(r.Id, r.Source, r.Status, r.StartedAt, r.FinishedAt, counts.RootElement.Clone(), r.Error);
+        }));
+    }
+
     private static SystemView View(ConnectedSystem s, DateTimeOffset? lastSyncAt) =>
         new(s.Id, s.Name, s.Kind, s.OwnerUserId, s.CreatedAt, lastSyncAt);
 }
+
+internal sealed record SyncQueued(Guid JobId);
+
+internal sealed record SyncRunView(
+    Guid Id, string Source, string Status, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, JsonElement Counts, string? Error);
 
 internal sealed record CreateSystemRequest(string? Name, string? Kind, Guid? OwnerUserId, long? InstallationId = null);
 
