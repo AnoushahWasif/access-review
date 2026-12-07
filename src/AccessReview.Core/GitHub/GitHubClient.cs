@@ -56,6 +56,19 @@ public sealed partial class GitHubClient(HttpClient http, GitHubAppKey key, GitH
         return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
     }
 
+    /// <summary>A call made as the App itself (JWT), not as an installation: for /app/... endpoints.</summary>
+    public async Task<T> AppGetAsync<T>(string path, CancellationToken cancellationToken)
+    {
+        var url = Url(path);
+        using var response = await SendRawAsync(() =>
+        {
+            var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key.CreateJwt(settings.AppId, time.GetUtcNow()));
+            return request;
+        }, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
+    }
+
     /// <summary>Every item of a listing, following <c>Link: rel="next"</c> up to <see cref="MaxPages"/>.</summary>
     public async IAsyncEnumerable<T> ListAsync<T>(
         long installationId, string path, [EnumeratorCancellation] CancellationToken cancellationToken)
