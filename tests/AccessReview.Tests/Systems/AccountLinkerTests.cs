@@ -62,7 +62,7 @@ public sealed class AccountLinkerTests(PostgresFixture postgres)
                           join p in context.People on a.PersonId equals p.Id into linked
                           from p in linked.DefaultIfEmpty()
                           select new { a.ExternalId, Person = p == null ? null : p.EmployeeId, a.LinkSource }).ToListAsync(Ct);
-        return rows.ToDictionary(r => r.ExternalId, r => (r.Person, r.LinkSource));
+        return rows.ToDictionary(r => r.ExternalId, r => ((string?)r.Person, (string?)r.LinkSource));
     }
 
     private static async Task SetLinkAsync(TestDatabase db, string externalId, string? employeeId)
