@@ -26,18 +26,25 @@ internal static class SystemEndpoints
         return systems;
     }
 
-    /// <summary>CSV systems only for now; a GitHub system is created when its app is installed (day 8).</summary>
+    /// <summary>A CSV system, or a GitHub system for an installation of the App (S4, S5).</summary>
     private static async Task<IResult> CreateAsync(
         CreateSystemRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
         AuditLog audit, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
-        if (name.Length is 0 or > 100 || request.Kind != ConnectedSystem.Csv)
+        var github = request.Kind == ConnectedSystem.GitHub;
+        if (name.Length is 0 or > 100 || (request.Kind != ConnectedSystem.Csv && !github)
+            || github != request.InstallationId is > 0)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["name"] = ["Give a name of up to 100 characters, and kind 'csv'."],
+                ["name"] = ["Give a name of up to 100 characters and kind 'csv', or kind 'github' with the App's installationId."],
             });
+        }
+        if (github && await db.Systems.AnyAsync(s => s.GithubInstallationId == request.InstallationId, cancellationToken))
+        {
+            // Two systems for one organisation would put every grant up for review twice.
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "That GitHub installation already has a system");
         }
         if (request.OwnerUserId is { } owner
             && !await db.Users.AnyAsync(u => u.Id == owner && u.DisabledAt == null, cancellationToken))
@@ -48,7 +55,13 @@ internal static class SystemEndpoints
             });
         }
 
-        var system = new ConnectedSystem { Name = name, Kind = ConnectedSystem.Csv, OwnerUserId = request.OwnerUserId };
+        var system = new ConnectedSystem
+        {
+            Name = name,
+            Kind = request.Kind!,
+            OwnerUserId = request.OwnerUserId,
+            GithubInstallationId = github ? request.InstallationId : null,
+        };
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.Systems.Add(system);
         try
@@ -104,6 +117,6 @@ internal static class SystemEndpoints
         new(s.Id, s.Name, s.Kind, s.OwnerUserId, s.CreatedAt, lastSyncAt);
 }
 
-internal sealed record CreateSystemRequest(string? Name, string? Kind, Guid? OwnerUserId);
+internal sealed record CreateSystemRequest(string? Name, string? Kind, Guid? OwnerUserId, long? InstallationId = null);
 
 internal sealed record SystemView(Guid Id, string Name, string Kind, Guid? OwnerUserId, DateTimeOffset CreatedAt, DateTimeOffset? LastSyncAt);
