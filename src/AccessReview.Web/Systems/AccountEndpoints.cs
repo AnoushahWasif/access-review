@@ -65,6 +65,10 @@ internal static class AccountEndpoints
         {
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such account");
         }
+        // The same lock a sync holds: otherwise a sync that read this account as automatic could
+        // write its email match over the Admin's decision a moment later.
+        await db.Systems.FromSql($"SELECT * FROM systems WHERE id = {account.SystemId} FOR UPDATE").ToListAsync(cancellationToken);
+        await db.Entry(account).ReloadAsync(cancellationToken);
         if (request.PersonId is { } personId && !await db.People.AnyAsync(p => p.Id == personId, cancellationToken))
         {
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["personId"] = ["No such person."] });
