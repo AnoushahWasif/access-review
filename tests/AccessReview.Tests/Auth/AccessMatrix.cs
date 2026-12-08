@@ -36,6 +36,11 @@ internal static class AccessMatrix
         new("PUT /api/v1/accounts/{id:guid}/person", Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/accounts/{Guid.Empty}/person"),
         new("POST /api/v1/systems/{id:guid}/sync",   Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/systems/{Guid.Empty}/sync"),
         new("GET /api/v1/systems/{id:guid}/sync-runs", Policies.AdminOrAuditor, 401, 403, 404, 404, Url: $"/api/v1/systems/{Guid.Empty}/sync-runs"),
+        new("POST /api/v1/campaigns",                Policies.Admin,            401, 403, 403, 400),
+        new("GET /api/v1/campaigns",                 Policies.AdminOrAuditor,   401, 403, 200, 200),
+        new("GET /api/v1/campaigns/{id:guid}",       Policies.AdminOrAuditor,   401, 403, 404, 404, Url: $"/api/v1/campaigns/{Guid.Empty}"),
+        new("GET /api/v1/campaigns/{id:guid}/items", Policies.AdminOrAuditor,   401, 403, 404, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/items"),
+        new("POST /api/v1/campaigns/{id:guid}/activate", Policies.Admin,        401, 403, 403, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/activate"),
         new("ANY /health/live",                      Anonymous,                 200, 200, 200, 200),
         // Last: it ends the caller's session.
         new("POST /api/v1/auth/logout",              Policies.SignedIn,         401, 204, 204, 204),
