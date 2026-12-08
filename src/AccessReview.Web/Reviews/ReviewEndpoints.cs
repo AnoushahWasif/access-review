@@ -188,7 +188,7 @@ internal sealed record ReviewItem(
     Guid Id, Guid CampaignId, string CampaignName, string CampaignStatus, DateOnly DueOn, bool Overdue,
     string SystemName, string AccountLogin, string? PersonName, string? PersonEmail, string? PersonDepartment,
     string? PersonStatus, string Entitlement, string EntitlementName, bool Privileged, IReadOnlyList<string> Hints,
-    JsonElement HintDetails, string? Decision, string? Reason, DateTimeOffset? DecidedAt, string ETag)
+    JsonElement HintDetails, string? Decision, string? Reason, DateTimeOffset? DecidedAt, string Etag)
 {
     public static ReviewItem From(MyItem row, DateOnly today)
     {
