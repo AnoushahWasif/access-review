@@ -33,7 +33,12 @@ public sealed class IdentityStoreTests(PostgresFixture postgres)
         var columns = new HashSet<string>();
         await using (var owner = await db.OpenAsMigratorAsync())
         await using (var command = new NpgsqlCommand(
-            "SELECT table_name || '.' || column_name FROM information_schema.columns WHERE table_schema = 'public'", owner))
+            // pg_attribute, not information_schema: it lists system columns too, such as the xmin used as a row version.
+            """
+            SELECT c.relname || '.' || a.attname FROM pg_attribute a
+            JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND NOT a.attisdropped
+            """, owner))
         await using (var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken))
         {
             while (await reader.ReadAsync(TestContext.Current.CancellationToken))

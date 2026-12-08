@@ -68,4 +68,7 @@ public sealed class CampaignItem
     public string? Reason { get; set; }
     public DateTimeOffset? DecidedAt { get; set; }
     public Guid? DecidedBy { get; set; }
+
+    /// <summary>Postgres <c>xmin</c>: it changes on every update, so it's the item's ETag (SR12).</summary>
+    public uint Version { get; private set; }
 }
