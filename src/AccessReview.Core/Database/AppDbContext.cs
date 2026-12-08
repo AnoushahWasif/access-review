@@ -119,6 +119,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             item.ToTable("campaign_items");
             item.Property(i => i.HintDetails).HasColumnType("jsonb");
+            item.Property(i => i.Version).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
             item.HasOne<Campaign>().WithMany().HasForeignKey(i => i.CampaignId);
         });
         builder.Entity<Upload>(upload =>
