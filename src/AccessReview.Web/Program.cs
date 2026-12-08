@@ -8,6 +8,7 @@ using AccessReview.Web.Auth;
 using AccessReview.Web.Campaigns;
 using AccessReview.Web.Jobs;
 using AccessReview.Web.People;
+using AccessReview.Web.Reviews;
 using AccessReview.Web.Systems;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 
@@ -68,6 +69,7 @@ app.MapJobEndpoints();
 app.MapSystemEndpoints();
 app.MapAccountEndpoints();
 app.MapCampaignEndpoints();
+app.MapReviewEndpoints();
 
 await app.RunAsync();
 return 0;
