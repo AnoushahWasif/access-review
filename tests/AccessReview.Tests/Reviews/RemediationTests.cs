@@ -26,9 +26,9 @@ public sealed class RemediationTests(PostgresFixture postgres)
             using var decided = await DecideAsync(s.Lead, item, await ETagAsync(s.Lead, item), decision);
             Is(HttpStatusCode.OK, decided);
         }
-        using (var closed = await PostAsync(s.Admin, $"/api/v1/campaigns/{s.Campaign}/close", new { reason = "Privileged item left open" }))
+        using (var close = await PostAsync(s.Admin, $"/api/v1/campaigns/{s.Campaign}/close", new { reason = "Privileged item left open" }))
         {
-            Is(HttpStatusCode.OK, closed);
+            Is(HttpStatusCode.OK, close);
         }
         await using var context = Context(s.App.Db);
         return (s, await context.Remediations.Where(r => r.CampaignItemId == s.Plain2).Select(r => r.Id).SingleAsync(Ct));
@@ -47,8 +47,8 @@ public sealed class RemediationTests(PostgresFixture postgres)
     [Fact]
     public async Task OwnersSeeTheirOwnAndAdminsAndAuditorsSeeAll()
     {
-        var (s, _) = await ClosedAsync();
-        await using var _s = s;
+        var closed = await ClosedAsync();
+        await using var s = closed.Setup;
         var (_, auditorKey) = await s.App.CreateUserAsync("auditor@example.test", Roles.Auditor);
         using var auditor = s.App.Browser();
         await auditor.SignInAsync("auditor@example.test", auditorKey);
@@ -70,8 +70,9 @@ public sealed class RemediationTests(PostgresFixture postgres)
     [Fact]
     public async Task TheOwnerMarksItDoneOnce()
     {
-        var (s, remediation) = await ClosedAsync();
-        await using var _s = s;
+        var closed = await ClosedAsync();
+        await using var s = closed.Setup;
+        var remediation = closed.Remediation;
 
         using var done = await DoneAsync(s.Other, remediation);
         using var again = await DoneAsync(s.Other, remediation);
@@ -86,8 +87,9 @@ public sealed class RemediationTests(PostgresFixture postgres)
     [Fact]
     public async Task OnlyTheOwnerCanMarkIt()
     {
-        var (s, remediation) = await ClosedAsync();
-        await using var _s = s;
+        var closed = await ClosedAsync();
+        await using var s = closed.Setup;
+        var remediation = closed.Remediation;
 
         using var admin = await DoneAsync(s.Admin, remediation);
         using var lead = await DoneAsync(s.Lead, remediation);
@@ -102,8 +104,9 @@ public sealed class RemediationTests(PostgresFixture postgres)
     [Fact]
     public async Task AVerifiedRemediationCantBeMarked()
     {
-        var (s, remediation) = await ClosedAsync();
-        await using var _s = s;
+        var closed = await ClosedAsync();
+        await using var s = closed.Setup;
+        var remediation = closed.Remediation;
         await using (var db = await s.DbAsync())
         {
             await Sql.ExecAsync(db, """
@@ -121,8 +124,9 @@ public sealed class RemediationTests(PostgresFixture postgres)
     [Fact]
     public async Task AnOpenRemediationPastItsDueDateIsOverdue()
     {
-        var (s, remediation) = await ClosedAsync();
-        await using var _s = s;
+        var closed = await ClosedAsync();
+        await using var s = closed.Setup;
+        var remediation = closed.Remediation;
         await using (var db = await s.DbAsync())
         {
             await Sql.ExecAsync(db, "UPDATE remediations SET due_on = current_date - 1 WHERE id = $1", remediation);
