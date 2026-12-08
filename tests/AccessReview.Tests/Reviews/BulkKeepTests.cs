@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using Microsoft.EntityFrameworkCore;
 using static AccessReview.Tests.Audit.AuditDb;
