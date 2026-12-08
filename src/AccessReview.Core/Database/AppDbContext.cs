@@ -1,5 +1,6 @@
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
+using AccessReview.Core.Campaigns;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
 using AccessReview.Core.Systems;
@@ -39,6 +40,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Entitlement> Entitlements => Set<Entitlement>();
 
     public DbSet<Grant> Grants => Set<Grant>();
+
+    public DbSet<Campaign> Campaigns => Set<Campaign>();
+
+    public DbSet<CampaignSystem> CampaignSystems => Set<CampaignSystem>();
+
+    public DbSet<CampaignItem> CampaignItems => Set<CampaignItem>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -96,6 +103,23 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             grant.HasOne<SyncRun>().WithMany().HasForeignKey(g => g.FirstSeenSyncId);
             grant.HasOne<SyncRun>().WithMany().HasForeignKey(g => g.LastSeenSyncId);
             grant.HasOne<SyncRun>().WithMany().HasForeignKey(g => g.RemovedBySyncId);
+        });
+        builder.Entity<Campaign>(campaign =>
+        {
+            campaign.ToTable("campaigns");
+            campaign.Property(c => c.SnapshotProblems).HasColumnType("jsonb");
+        });
+        builder.Entity<CampaignSystem>(system =>
+        {
+            system.ToTable("campaign_systems");
+            system.HasKey(s => new { s.CampaignId, s.SystemId });
+            system.HasOne<Campaign>().WithMany().HasForeignKey(s => s.CampaignId);
+        });
+        builder.Entity<CampaignItem>(item =>
+        {
+            item.ToTable("campaign_items");
+            item.Property(i => i.HintDetails).HasColumnType("jsonb");
+            item.HasOne<Campaign>().WithMany().HasForeignKey(i => i.CampaignId);
         });
         builder.Entity<Upload>(upload =>
         {
