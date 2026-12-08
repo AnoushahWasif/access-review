@@ -27,6 +27,7 @@ internal static class CampaignEndpoints
         campaigns.MapGet("/{id:guid}", GetAsync).RequireAuthorization(Policies.AdminOrAuditor);
         campaigns.MapGet("/{id:guid}/items", ItemsAsync).RequireAuthorization(Policies.AdminOrAuditor);
         campaigns.MapPost("/{id:guid}/activate", ActivateAsync).RequireAuthorization(Policies.Admin);
+        campaigns.MapPut("/{id:guid}/items/{itemId:guid}/reviewer", ReassignAsync).RequireAuthorization(Policies.Admin);
         return campaigns;
     }
 
@@ -235,12 +236,80 @@ internal static class CampaignEndpoints
         return Results.Ok(Summary(campaign, (items, 0)));
     }
 
+    /// <summary>
+    /// Moves one item to another reviewer (C3). Always with a reason, because an Admin handing their
+    /// own items to a friendly reviewer is possible by design and has to be visible (threat model).
+    /// </summary>
+    private static async Task<IResult> ReassignAsync(
+        Guid id, Guid itemId, ReassignRequest request, ClaimsPrincipal principal, UserManager<AppUser> users,
+        AppDbContext db, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var reason = request.Reason?.Trim() ?? "";
+        var errors = new Dictionary<string, string[]>();
+        if (request.ReviewerUserId is null)
+        {
+            errors["reviewerUserId"] = ["Choose the new reviewer."];
+        }
+        if (reason.Length is 0 or > 2000 || reason.Contains('\0', StringComparison.Ordinal))
+        {
+            errors["reason"] = ["Give a reason of up to 2000 characters."];
+        }
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+        var to = request.ReviewerUserId!.Value;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Campaign, then item: the order decisions and closing use too.
+        var campaign = (await db.Campaigns.FromSql($"SELECT * FROM campaigns WHERE id = {id} FOR SHARE")
+            .AsNoTracking().ToListAsync(cancellationToken)).SingleOrDefault();
+        var item = campaign is null ? null : (await db.CampaignItems
+            .FromSql($"SELECT *, xmin FROM campaign_items WHERE id = {itemId} AND campaign_id = {id} FOR UPDATE")
+            .ToListAsync(cancellationToken)).SingleOrDefault();
+        if (campaign is null || item is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such item in this campaign");
+        }
+        if (campaign.Status == Campaign.Closed)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "The campaign is closed");
+        }
+        // Auditors change nothing, so they can't be handed decisions.
+        if (!await db.Users.AnyAsync(u => u.Id == to && u.DisabledAt == null && u.Role != Roles.Auditor, cancellationToken))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["reviewerUserId"] = ["The new reviewer must be an enabled Admin or member."],
+            });
+        }
+        if (item.ReviewerUserId == to)
+        {
+            return Results.Ok(ItemView.From(item));
+        }
+        if (item.PersonId is { } personId && await db.People.AnyAsync(p => p.Id == personId && p.UserId == to, cancellationToken))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "That user is the person whose access this is");
+        }
+
+        var from = item.ReviewerUserId;
+        item.ReviewerUserId = to;
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.WriteAsync(Guid.Parse(users.GetUserId(principal)!), "campaign_item.reassigned", "campaign_item", item.Id,
+            new { campaignId = id, from, to, reason }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(ItemView.From(item));
+    }
+
     private static CampaignSummary Summary(Campaign c, (int Items, int Decided) counts) => new(
         c.Id, c.Name, c.Status, c.DueOn, c.SnapshotStatus, c.SnapshotAt, c.CreatedAt, c.ActivatedAt, c.ClosedAt,
         counts.Items, counts.Decided);
 }
 
 internal sealed record CreateCampaignRequest(string? Name, Guid[]? SystemIds, DateOnly? DueOn);
+
+internal sealed record ReassignRequest(Guid? ReviewerUserId, string? Reason);
 
 internal sealed record CampaignQueued(Guid CampaignId, Guid JobId);
 
