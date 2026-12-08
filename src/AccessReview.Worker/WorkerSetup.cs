@@ -1,4 +1,5 @@
 using AccessReview.Core.Audit;
+using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
@@ -24,6 +25,7 @@ internal static class WorkerSetup
         services.AddScoped<IJobHandler, PeopleImportJob>();
         services.AddScoped<SystemImport>();
         services.AddScoped<IJobHandler, SystemImportJob>();
+        services.AddScoped<IJobHandler, CampaignSnapshotJob>();
         // One instance, both run by the host and reachable by tests.
         services.AddSingleton<WorkerLoop>();
         services.AddHostedService(provider => provider.GetRequiredService<WorkerLoop>());
