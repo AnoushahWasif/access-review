@@ -5,6 +5,7 @@ using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
+using AccessReview.Core.Remediations;
 using AccessReview.Core.Systems;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.Identity;
@@ -17,6 +18,9 @@ internal static class CampaignEndpoints
     public const int DefaultPageSize = 50;
     public const int MaxPageSize = 200;
 
+    /// <summary>A revoke's remediation is due this many days after close (C5).</summary>
+    public const int RemediationDays = 14;
+
     public static RouteGroupBuilder MapCampaignEndpoints(this IEndpointRouteBuilder app)
     {
         var campaigns = app.MapGroup("/api/v1/campaigns");
@@ -27,6 +31,7 @@ internal static class CampaignEndpoints
         campaigns.MapGet("/{id:guid}", GetAsync).RequireAuthorization(Policies.AdminOrAuditor);
         campaigns.MapGet("/{id:guid}/items", ItemsAsync).RequireAuthorization(Policies.AdminOrAuditor);
         campaigns.MapPost("/{id:guid}/activate", ActivateAsync).RequireAuthorization(Policies.Admin);
+        campaigns.MapPost("/{id:guid}/close", CloseAsync).RequireAuthorization(Policies.Admin);
         campaigns.MapPut("/{id:guid}/items/{itemId:guid}/reviewer", ReassignAsync).RequireAuthorization(Policies.Admin);
         return campaigns;
     }
@@ -237,6 +242,82 @@ internal static class CampaignEndpoints
     }
 
     /// <summary>
+    /// Ends the review (C5). Open items become "not reviewed", never kept, and each revoke becomes a
+    /// remediation for the system owner. Everything happens before the status flips, because the
+    /// closed-campaign trigger refuses any item change after it (decision 8).
+    /// </summary>
+    private static async Task<IResult> CloseAsync(
+        Guid id, CloseRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
+        AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
+        if (reason is { Length: > 2000 } || reason?.Contains('\0', StringComparison.Ordinal) == true)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["reason"] = ["Keep the reason under 2000 characters, without NUL characters."],
+            });
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // FOR UPDATE waits for decisions holding FOR SHARE, and makes a second close wait and then see "closed".
+        var campaign = (await db.Campaigns.FromSql($"SELECT * FROM campaigns WHERE id = {id} FOR UPDATE")
+            .ToListAsync(cancellationToken)).SingleOrDefault();
+        if (campaign is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such campaign");
+        }
+        if (campaign.Status != Campaign.Active)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: campaign.Status == Campaign.Closed ? "The campaign is already closed" : "Only an active campaign can be closed");
+        }
+        var open = await db.CampaignItems.CountAsync(i => i.CampaignId == id && i.Decision == null, cancellationToken);
+        if (open > 0 && reason is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Closing with open items needs a reason",
+                extensions: new Dictionary<string, object?> { ["openItems"] = open });
+        }
+
+        var now = time.GetUtcNow();
+        var admin = Guid.Parse(users.GetUserId(principal)!);
+        await db.CampaignItems.Where(i => i.CampaignId == id && i.Decision == null)
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.Decision, CampaignItem.NotReviewed).SetProperty(i => i.DecidedAt, (DateTimeOffset?)now),
+                cancellationToken);
+        // The owner as it is now: whoever owns the system at close does the removal.
+        var revokes = await (
+            from i in db.CampaignItems
+            join g in db.Grants on i.GrantId equals g.Id
+            join a in db.Accounts on g.AccountId equals a.Id
+            join s in db.Systems on a.SystemId equals s.Id
+            where i.CampaignId == id && i.Decision == CampaignItem.Revoke
+            select new { i.Id, i.GrantId, s.OwnerUserId })
+            .ToListAsync(cancellationToken);
+        var dueOn = DateOnly.FromDateTime(now.UtcDateTime).AddDays(RemediationDays);
+        db.Remediations.AddRange(revokes.Select(r => new Remediation
+        {
+            CampaignItemId = r.Id,
+            GrantId = r.GrantId,
+            OwnerUserId = r.OwnerUserId,
+            DueOn = dueOn,
+        }));
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.WriteAsync(admin, "campaign.closed", "campaign", id,
+            new { notReviewed = open, remediations = revokes.Count, reason }, cancellationToken);
+
+        campaign.Status = Campaign.Closed;
+        campaign.ClosedAt = now;
+        campaign.ClosedBy = admin;
+        campaign.CloseReason = reason;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var items = await db.CampaignItems.CountAsync(i => i.CampaignId == id, cancellationToken);
+        return Results.Ok(new CampaignClosed(Summary(campaign, (items, items)), open, revokes.Count));
+    }
+
+    /// <summary>
     /// Moves one item to another reviewer (C3). Always with a reason, because an Admin handing their
     /// own items to a friendly reviewer is possible by design and has to be visible (threat model).
     /// </summary>
@@ -308,6 +389,10 @@ internal static class CampaignEndpoints
 }
 
 internal sealed record CreateCampaignRequest(string? Name, Guid[]? SystemIds, DateOnly? DueOn);
+
+internal sealed record CloseRequest(string? Reason);
+
+internal sealed record CampaignClosed(CampaignSummary Campaign, int NotReviewed, int Remediations);
 
 internal sealed record ReassignRequest(Guid? ReviewerUserId, string? Reason);
 

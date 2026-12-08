@@ -41,10 +41,13 @@ internal static class AccessMatrix
         new("GET /api/v1/campaigns/{id:guid}",       Policies.AdminOrAuditor,   401, 403, 404, 404, Url: $"/api/v1/campaigns/{Guid.Empty}"),
         new("GET /api/v1/campaigns/{id:guid}/items", Policies.AdminOrAuditor,   401, 403, 404, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/items"),
         new("POST /api/v1/campaigns/{id:guid}/activate", Policies.Admin,        401, 403, 403, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/activate"),
+        new("POST /api/v1/campaigns/{id:guid}/close", Policies.Admin,           401, 403, 403, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/close"),
         new("PUT /api/v1/campaigns/{id:guid}/items/{itemId:guid}/reviewer", Policies.Admin, 401, 403, 403, 400, Url: $"/api/v1/campaigns/{Guid.Empty}/items/{Guid.Empty}/reviewer"),
         new("GET /api/v1/reviews/items",           Policies.SignedIn,         401, 200, 200, 200),
         new("PUT /api/v1/reviews/items/{id:guid}/decision", Policies.SignedIn,  401, 400, 400, 400, Url: $"/api/v1/reviews/items/{Guid.Empty}/decision"),
         new("POST /api/v1/reviews/items/bulk-keep", Policies.SignedIn,         401, 400, 400, 400),
+        new("GET /api/v1/remediations",             Policies.SignedIn,         401, 200, 200, 200),
+        new("POST /api/v1/remediations/{id:guid}/done", Policies.SignedIn,      401, 404, 404, 404, Url: $"/api/v1/remediations/{Guid.Empty}/done"),
         new("ANY /health/live",                      Anonymous,                 200, 200, 200, 200),
         // Last: it ends the caller's session.
         new("POST /api/v1/auth/logout",              Policies.SignedIn,         401, 204, 204, 204),

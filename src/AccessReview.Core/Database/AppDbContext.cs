@@ -3,6 +3,7 @@ using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
+using AccessReview.Core.Remediations;
 using AccessReview.Core.Systems;
 using AccessReview.Core.Uploads;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
@@ -46,6 +47,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<CampaignSystem> CampaignSystems => Set<CampaignSystem>();
 
     public DbSet<CampaignItem> CampaignItems => Set<CampaignItem>();
+    public DbSet<Remediation> Remediations => Set<Remediation>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -121,6 +123,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             item.Property(i => i.HintDetails).HasColumnType("jsonb");
             item.Property(i => i.Version).HasColumnName("xmin").HasColumnType("xid").IsRowVersion();
             item.HasOne<Campaign>().WithMany().HasForeignKey(i => i.CampaignId);
+        });
+        builder.Entity<Remediation>(remediation =>
+        {
+            remediation.ToTable("remediations");
+            remediation.HasOne<CampaignItem>().WithOne().HasForeignKey<Remediation>(r => r.CampaignItemId);
         });
         builder.Entity<Upload>(upload =>
         {
