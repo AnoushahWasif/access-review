@@ -76,11 +76,12 @@ internal static class ReviewEndpoints
             });
         }
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
-        if (reason is { Length: > 2000 })
+        // Postgres text can't hold NUL; caught here it's a 400, not a failed transaction.
+        if (reason is { Length: > 2000 } || reason?.Contains('\0', StringComparison.Ordinal) == true)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["reason"] = ["Keep the reason under 2000 characters."],
+                ["reason"] = ["Keep the reason under 2000 characters, without NUL characters."],
             });
         }
 
