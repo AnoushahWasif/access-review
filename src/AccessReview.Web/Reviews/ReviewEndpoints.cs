@@ -18,11 +18,14 @@ namespace AccessReview.Web.Reviews;
 /// </summary>
 internal static class ReviewEndpoints
 {
+    public const int MaxBulk = 200;
+
     public static RouteGroupBuilder MapReviewEndpoints(this IEndpointRouteBuilder app)
     {
         var reviews = app.MapGroup("/api/v1/reviews/items");
         reviews.MapGet("", ListAsync).RequireAuthorization(Policies.SignedIn);
         reviews.MapPut("/{id:guid}/decision", DecideAsync).RequireAuthorization(Policies.SignedIn);
+        reviews.MapPost("/bulk-keep", BulkKeepAsync).RequireAuthorization(Policies.SignedIn);
         return reviews;
     }
 
@@ -151,6 +154,88 @@ internal static class ReviewEndpoints
         return Results.Ok(new DecisionView(id, item.Decision, item.Reason, item.DecidedAt.Value, me));
     }
 
+    /// <summary>
+    /// Keeps up to <see cref="MaxBulk"/> open, unflagged items at once, all or nothing (C2). There's
+    /// no If-Match here, so it never touches a decided item: a decision from another tab stays.
+    /// </summary>
+    private static async Task<IResult> BulkKeepAsync(
+        BulkKeepRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
+        AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+    {
+        var ids = request.ItemIds?.Distinct().ToArray() ?? [];
+        if (ids.Length is 0 or > MaxBulk)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["itemIds"] = [$"Send 1 to {MaxBulk} item ids."],
+            });
+        }
+
+        var me = Guid.Parse(users.GetUserId(principal)!);
+        var campaignIds = await Mine(db, me).Where(r => ids.Contains(r.Item.Id)).Select(r => r.Item.CampaignId)
+            .Distinct().ToArrayAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // The same lock order as a single decision and as closing: campaigns, then items, each by id.
+        var campaigns = await db.Campaigns
+            .FromSql($"SELECT * FROM campaigns WHERE id = ANY({campaignIds}) ORDER BY id FOR SHARE")
+            .AsNoTracking().ToListAsync(cancellationToken);
+        var items = await db.CampaignItems
+            .FromSql($"SELECT *, xmin FROM campaign_items WHERE id = ANY({ids}) AND reviewer_user_id = {me} ORDER BY id FOR UPDATE")
+            .ToListAsync(cancellationToken);
+        // Unknown, someone else's, in a draft, or reassigned while this waited: all look the same.
+        if (items.Count != ids.Length || items.Any(i => !campaignIds.Contains(i.CampaignId)))
+        {
+            return NotMine();
+        }
+        if (campaigns.Any(c => c.Status != Campaign.Active))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "The campaign is closed");
+        }
+        var flagged = items.Where(i => i.Privileged || i.Hints.Length > 0).Select(i => i.Id).ToList();
+        if (flagged.Count > 0)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
+                title: "Privileged or flagged items need a reason; keep them one at a time",
+                extensions: new Dictionary<string, object?> { ["flaggedItems"] = flagged });
+        }
+        var decided = items.Where(i => i.Decision is not null).Select(i => i.Id).ToList();
+        if (decided.Count > 0)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Some items are already decided",
+                extensions: new Dictionary<string, object?> { ["decidedItems"] = decided });
+        }
+        var people = items.Where(i => i.PersonId is not null).Select(i => i.PersonId!.Value).Distinct().ToList();
+        var ownPeople = await db.People.Where(p => people.Contains(p.Id) && p.UserId == me).Select(p => p.Id)
+            .ToListAsync(cancellationToken);
+        if (ownPeople.Count > 0)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Some items are about your own access; ask an Admin to reassign them",
+                extensions: new Dictionary<string, object?>
+                {
+                    ["ownItems"] = items.Where(i => i.PersonId is { } p && ownPeople.Contains(p)).Select(i => i.Id).ToList(),
+                });
+        }
+
+        var now = time.GetUtcNow();
+        foreach (var item in items)
+        {
+            item.Decision = CampaignItem.Keep;
+            item.DecidedAt = now;
+            item.DecidedBy = me;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        foreach (var item in items)
+        {
+            await audit.WriteAsync(me, "campaign_item.decided", "campaign_item", item.Id,
+                new { decision = CampaignItem.Keep, previous = (string?)null, reason = (string?)null, bulk = true },
+                cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new BulkKept(items.Select(i => new KeptItem(i.Id, ETag(i.Version))).ToList()));
+    }
+
     /// <summary>My items in campaigns past the draft stage.</summary>
     private static IQueryable<MyItem> Mine(AppDbContext db, Guid me) =>
         from i in db.CampaignItems.AsNoTracking()
@@ -180,6 +265,12 @@ internal sealed class MyItem
     public required string CampaignStatus { get; init; }
     public required DateOnly DueOn { get; init; }
 }
+
+internal sealed record BulkKeepRequest(Guid[]? ItemIds);
+
+internal sealed record KeptItem(Guid Id, string Etag);
+
+internal sealed record BulkKept(IReadOnlyList<KeptItem> Items);
 
 internal sealed record DecisionRequest(string? Decision, string? Reason);
 
