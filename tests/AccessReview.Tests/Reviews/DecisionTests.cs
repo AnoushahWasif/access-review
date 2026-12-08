@@ -153,7 +153,7 @@ public sealed class DecisionTests(PostgresFixture postgres)
         {
             response.Dispose();
         }
-        Assert.Single((await ChainAsync(s.App.Db)).Where(e => e.Action == "campaign_item.decided"));
+        Assert.Single(await ChainAsync(s.App.Db), e => e.Action == "campaign_item.decided");
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed class DecisionTests(PostgresFixture postgres)
         using var response = await DecideAsync(s.Lead, id, await ETagAsync(s.Lead, id), "keep", reason);
 
         Is(HttpStatusCode.UnprocessableEntity, response);
-        Assert.Empty((await ChainAsync(s.App.Db)).Where(e => e.Action == "campaign_item.decided"));
+        Assert.DoesNotContain(await ChainAsync(s.App.Db), e => e.Action == "campaign_item.decided");
     }
 
     [Fact]

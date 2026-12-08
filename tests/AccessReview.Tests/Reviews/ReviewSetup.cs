@@ -40,7 +40,13 @@ internal sealed class ReviewSetup : IAsyncDisposable
         var (other, otherId) = await SignedInAsync(app, "other@example.test", Roles.Member);
         var setup = new ReviewSetup
         {
-            App = app, Admin = admin, AdminId = adminId, Lead = lead, LeadId = leadId, Other = other, OtherId = otherId,
+            App = app,
+            Admin = admin,
+            AdminId = adminId,
+            Lead = lead,
+            LeadId = leadId,
+            Other = other,
+            OtherId = otherId,
         };
         await setup.SeedAsync(status, dueInDays);
         return setup;
