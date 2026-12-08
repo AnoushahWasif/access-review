@@ -56,9 +56,9 @@ public sealed record Seed(
             VALUES ($1, $2, $3, $4, $4)
             """, s.Grant, s.Account, s.Entitlement, s.Sync);
         await Sql.ExecAsync(app, """
-            INSERT INTO campaigns (id, name, status, due_on, created_by, activated_at)
-            VALUES ($1, 'Q1 review', 'active', DATE '2027-01-31', $2, now())
-            """, s.Campaign, s.Admin);
+            INSERT INTO campaigns (id, name, status, due_on, created_by, activated_at, system_ids, snapshot_status, snapshot_at)
+            VALUES ($1, 'Q1 review', 'active', DATE '2027-01-31', $2, now(), ARRAY[$3], 'ready', now())
+            """, s.Campaign, s.Admin, s.System);
         await Sql.ExecAsync(app, "INSERT INTO campaign_systems VALUES ($1, $2, $3)", s.Campaign, s.System, s.Sync);
         await s.InsertItemAsync(app, s.Item, s.Reviewer, privileged);
         return (db, s);
