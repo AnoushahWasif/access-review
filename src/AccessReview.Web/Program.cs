@@ -6,6 +6,7 @@ using AccessReview.Web.Accounts;
 using AccessReview.Web.Audit;
 using AccessReview.Web.Auth;
 using AccessReview.Web.Campaigns;
+using AccessReview.Web.Evidence;
 using AccessReview.Web.Jobs;
 using AccessReview.Web.People;
 using AccessReview.Web.Remediations;
@@ -72,6 +73,7 @@ app.MapAccountEndpoints();
 app.MapCampaignEndpoints();
 app.MapReviewEndpoints();
 app.MapRemediationEndpoints();
+app.MapEvidenceEndpoints();
 
 await app.RunAsync();
 return 0;
