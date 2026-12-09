@@ -23,3 +23,6 @@ appsettings.*.local.json
 .vscode/
 .idea/
 .DS_Store
+
+# Built by web/ (npm run build); served by the API, never committed.
+src/AccessReview.Web/wwwroot/
