@@ -11,7 +11,8 @@ namespace AccessReview.Tests;
 // exactly the leak these tests look for.
 public sealed class AppFactory : WebApplicationFactory<Program>
 {
-    public const string ThrowPath = "/test/throw";
+    // Under /api so the web app fallback (any other GET) never answers it first.
+    public const string ThrowPath = "/api/test/throw";
     public const string ExceptionMarker = "marker-from-unhandled-exception";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
