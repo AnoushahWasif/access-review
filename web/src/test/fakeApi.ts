@@ -7,7 +7,7 @@ export interface Call {
   body: unknown;
 }
 
-type Reply = { status: number; body?: unknown; headers?: Record<string, string> };
+type Reply = { status: number; body?: unknown; headers?: Record<string, string>; delayMs?: number };
 type Handler = (call: Call) => Reply;
 
 /**
@@ -32,6 +32,9 @@ export function fakeApi(routes: Record<string, Handler | Reply>) {
       throw new Error(`fakeApi: no route for ${method} ${path}`);
     }
     const reply = typeof route === 'function' ? route(call) : route;
+    if (reply.delayMs) {
+      await new Promise((resolve) => setTimeout(resolve, reply.delayMs));
+    }
     const contentType = reply.status >= 400 ? 'application/problem+json' : 'application/json';
     return new Response(reply.status === 204 ? null : JSON.stringify(reply.body ?? {}), {
       status: reply.status,

@@ -119,3 +119,21 @@ test('a server that can’t be reached is said plainly', async () => {
 
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent("Couldn't reach the server"));
 });
+
+test('a slow answer about the new session still lands on the page asked for', async () => {
+  let signedIn = false;
+  fakeApi({
+    'GET /auth/me': () => (signedIn ? { ...me(), delayMs: 300 } : signedOut),
+    'GET /auth/csrf': csrf,
+    'POST /auth/login': () => {
+      signedIn = true;
+      return { status: 200, body: { status: 'signed_in' } };
+    },
+  });
+  const { user, location } = renderApp('/reviews');
+
+  await enterPassword(user);
+
+  await screen.findByRole('heading', { name: 'My reviews' }, { timeout: 3000 });
+  expect(location()).toBe('/reviews');
+});
