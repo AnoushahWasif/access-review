@@ -1,7 +1,36 @@
-export function App() {
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { ReviewsPage } from './pages/ReviewsPage';
+import { SignInPage } from './pages/SignInPage';
+import { RequireSignedIn } from './shell/RequireSignedIn';
+
+export function AppRoutes() {
   return (
-    <main className="mx-auto max-w-3xl p-4">
-      <h1 className="text-xl font-semibold">Access review</h1>
-    </main>
+    <Routes>
+      <Route path="/sign-in" element={<SignInPage />} />
+      <Route element={<RequireSignedIn />}>
+        <Route index element={<Navigate to="/reviews" replace />} />
+        <Route path="/reviews" element={<ReviewsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
+}
+
+export function newQueryClient() {
+  // An API error is a real answer (404, 409), not a blip; retrying would only repeat it.
+  return new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+}
+
+export function App() {
+  const [queryClient] = useState(newQueryClient);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
