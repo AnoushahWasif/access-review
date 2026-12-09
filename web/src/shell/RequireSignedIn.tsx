@@ -4,10 +4,11 @@ import { AppShell } from './AppShell';
 
 /** The shell for signed-in pages. Anyone else goes to sign-in and comes back afterwards. */
 export function RequireSignedIn() {
-  const { data: me, isPending, isError } = useMe();
+  const { data: me, isPending, isFetching, isError } = useMe();
   const location = useLocation();
 
-  if (isPending) {
+  // A cached "signed out" being checked again is not an answer yet.
+  if (isPending || (me === null && isFetching)) {
     return (
       <p className="p-4" role="status">
         Loading…

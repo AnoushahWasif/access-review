@@ -23,22 +23,21 @@ export function useMe() {
       }),
     [queryClient],
   );
-  return useQuery({
-    queryKey: meKey,
-    queryFn: async (): Promise<CurrentUser | null> => {
-      try {
-        const me = await api.get<CurrentUser>('/auth/me');
-        setCsrfToken(me.csrfToken);
-        return me;
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) {
-          return null;
-        }
-        throw e;
-      }
-    },
-    staleTime: Infinity,
-  });
+  return useQuery({ queryKey: meKey, queryFn: fetchMe, staleTime: Infinity });
+}
+
+/** GET /auth/me: the user, or null when signed out. Also picks up the session's anti-forgery token. */
+export async function fetchMe(): Promise<CurrentUser | null> {
+  try {
+    const me = await api.get<CurrentUser>('/auth/me');
+    setCsrfToken(me.csrfToken);
+    return me;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) {
+      return null;
+    }
+    throw e;
+  }
 }
 
 export type SignInStatus = 'signed_in' | 'totp_required';

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ApiError, setCsrfToken } from '../api/client';
-import { meKey, safeNext, signIn, submitTotp } from '../auth/session';
+import { fetchMe, meKey, safeNext, signIn, submitTotp } from '../auth/session';
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
@@ -30,7 +30,9 @@ export function SignInPage() {
   async function finish() {
     // A new session: the token fetched before signing in no longer validates.
     setCsrfToken(null);
-    await queryClient.invalidateQueries({ queryKey: meKey });
+    // Fetched before moving on: the cached answer still says "signed out", and the next page
+    // would act on it and send us straight back here.
+    await queryClient.fetchQuery({ queryKey: meKey, queryFn: fetchMe, staleTime: 0 });
     await navigate(safeNext(params.get('next')), { replace: true });
   }
 
