@@ -3,6 +3,7 @@ using System.Text.Json;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Csv;
 using AccessReview.Core.Database;
+using AccessReview.Core.Remediations;
 using AccessReview.Core.Uploads;
 using Microsoft.EntityFrameworkCore;
 
@@ -65,6 +66,8 @@ public sealed class SystemImport(AppDbContext db, AuditLog audit, TimeProvider t
 
         await db.SaveChangesAsync(cancellationToken);
         counts[AccountsLinked] = await new AccountLinker(db).LinkByEmailAsync(systemId, cancellationToken);
+        (counts[RemediationCheck.VerifiedCount], counts[RemediationCheck.ReopenedCount]) =
+            await new RemediationCheck(db, audit).RunAsync(systemId, run, actorUserId, now, cancellationToken);
 
         run.Status = SyncRun.Succeeded;
         run.FinishedAt = now;

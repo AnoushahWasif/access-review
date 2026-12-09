@@ -2,6 +2,7 @@ using System.Text.Json;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
+using AccessReview.Core.Remediations;
 using AccessReview.Core.Systems;
 using Microsoft.EntityFrameworkCore;
 
@@ -70,6 +71,8 @@ public sealed class GitHubSyncJob(AppDbContext db, GitHubOrganisation github, Au
         var counts = sync.Apply(state, systemId, GitHubGrants.From(org), run, now);
         await db.SaveChangesAsync(cancellationToken);
         counts[SystemImport.AccountsLinked] = await new AccountLinker(db).LinkByEmailAsync(systemId, cancellationToken);
+        (counts[RemediationCheck.VerifiedCount], counts[RemediationCheck.ReopenedCount]) =
+            await new RemediationCheck(db, audit).RunAsync(systemId, run, requestedBy, now, cancellationToken);
 
         run.Status = SyncRun.Succeeded;
         run.FinishedAt = now;
