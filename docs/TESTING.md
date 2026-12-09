@@ -8,11 +8,11 @@ How the app is tested, and what "done" means for each feature. Numbers in the re
 |-------|------|--------|------|
 | Unit | xUnit v3 | Pure rules: risk hints, reviewer assignment order, CSV row validation, export cell neutralising, hash-chain computation, retry backoff | Laptop and CI |
 | Integration | xUnit v3 + `WebApplicationFactory` + Testcontainers (PostgreSQL 18) | Real HTTP through the real middleware into a real database: authorization, CSRF, concurrency, triggers, database role permissions, jobs, imports, syncs against recorded GitHub responses | Laptop (needs Docker) and CI |
-| Frontend unit | Vitest + Testing Library | Components: decision form rules (reason required), error and empty states, the 409 conflict message | CI only |
+| Frontend unit | Vitest + Testing Library | Components: decision form rules (reason required), error and empty states, the 409 conflict message | Laptop and CI |
 | End-to-end | Playwright + axe-core | Whole journeys in a real browser against the compose stack, plus automatic accessibility checks on every page | CI only |
 | Static and supply chain | Roslyn analyzers (warnings as errors), ESLint, Semgrep, Gitleaks, Trivy, `dotnet list package --vulnerable`, `npm audit` | Code smells, known-bad patterns, leaked secrets, vulnerable images and packages | CI (Gitleaks and analyzers locally too) |
 
-Frontend checks run in CI only: Node isn't installed or upgraded on the development laptop. A PR that touches `web/` says it was checked by CI only.
+Frontend type check, lint, unit tests and build run on the laptop and in CI with the same npm scripts. Playwright needs the compose stack, so it runs in CI. On Windows, run Vitest from an upper-case drive path (`D:\...`): with `d:\...` it loads twice and every test fails with "failed to find the current suite".
 
 There are no mocks for the database or for our own code. The only fake is GitHub, replaced by recorded responses (decision 16), because tests must not depend on a live organisation or its rate limits.
 
