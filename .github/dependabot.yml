@@ -49,3 +49,29 @@ updates:
     # Wait a week before proposing a new release: hijacked packages are usually caught within days.
     cooldown:
       default-days: 7
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    # Wait a week before proposing a new release: hijacked packages are usually caught within days.
+    cooldown:
+      default-days: 7
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react*"
+      lint:
+        patterns:
+          - "eslint*"
+          - "@eslint/*"
+          - "typescript-eslint"
+    ignore:
+      # Vite 7 and jsdom 27+ need a newer Node 22 than the laptop runs; a planned move, not a bump.
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "jsdom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
