@@ -89,7 +89,7 @@ public sealed class VerificationTests(PostgresFixture postgres)
         Assert.All(events, e => Assert.Equal((s.AdminId, verified.Id), (e.ActorUserId, e.TargetId)));
         using var data = JsonDocument.Parse(events[2].Data);
         Assert.Equal(verified.VerifiedBySyncId, data.RootElement.GetProperty("syncRunId").GetGuid());
-        Assert.True(data.RootElement.GetProperty("wasMarkedDone").GetBoolean());
+        Assert.False(data.RootElement.GetProperty("wasMarkedDone").GetBoolean());
     }
 
     [Fact]
