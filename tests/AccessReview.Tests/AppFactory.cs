@@ -11,13 +11,15 @@ namespace AccessReview.Tests;
 // exactly the leak these tests look for.
 public sealed class AppFactory : WebApplicationFactory<Program>
 {
-    public const string ThrowPath = "/test/throw";
+    // Under /api so the web app fallback (any other GET) never answers it first.
+    public const string ThrowPath = "/api/test/throw";
     public const string ExceptionMarker = "marker-from-unhandled-exception";
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Production");
         builder.UseSetting("App:PublicUrl", "https://reviews.example.test");
+        builder.UseWebRoot(TestWebRoot.Path);
         // Startup requires one; nothing these tests call opens a connection.
         builder.UseSetting("ConnectionStrings:App", "Host=unused.invalid;Database=unused");
         builder.ConfigureServices(services =>

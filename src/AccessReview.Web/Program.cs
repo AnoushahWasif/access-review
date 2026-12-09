@@ -39,6 +39,7 @@ builder.Services.AddOptions<AppSettings>()
 builder.Services.AddScoped<InvitationService>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<JobQueue>();
+builder.Services.AddSpaHosting();
 
 var app = builder.Build();
 
@@ -55,6 +56,7 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 app.UseStatusCodePages();
+app.UseSpaFiles();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();
@@ -74,6 +76,7 @@ app.MapCampaignEndpoints();
 app.MapReviewEndpoints();
 app.MapRemediationEndpoints();
 app.MapEvidenceEndpoints();
+app.MapSpaFallback();
 
 await app.RunAsync();
 return 0;

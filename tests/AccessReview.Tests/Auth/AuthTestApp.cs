@@ -26,6 +26,7 @@ public sealed class AuthTestApp(
     {
         builder.UseEnvironment("Production");
         builder.UseSetting("App:PublicUrl", "https://reviews.example.test");
+        builder.UseWebRoot(TestWebRoot.Path);
         builder.UseSetting("ConnectionStrings:App", db.AppConnectionString);
         foreach (var (key, value) in settings ?? [])
         {
