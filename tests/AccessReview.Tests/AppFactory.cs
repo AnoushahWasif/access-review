@@ -18,6 +18,7 @@ public sealed class AppFactory : WebApplicationFactory<Program>
     {
         builder.UseEnvironment("Production");
         builder.UseSetting("App:PublicUrl", "https://reviews.example.test");
+        builder.UseWebRoot(TestWebRoot.Path);
         // Startup requires one; nothing these tests call opens a connection.
         builder.UseSetting("ConnectionStrings:App", "Host=unused.invalid;Database=unused");
         builder.ConfigureServices(services =>
