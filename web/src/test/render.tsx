@@ -1,0 +1,29 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from 'react-router';
+import { setCsrfToken } from '../api/client';
+import { AppRoutes, newQueryClient } from '../App';
+
+let currentLocation = '';
+
+function LocationProbe() {
+  const location = useLocation();
+  currentLocation = location.pathname + location.search;
+  return null;
+}
+
+/** The whole app at <paramref name="path"/>, with a fresh cache and no token. */
+export function renderApp(path: string) {
+  setCsrfToken(null);
+  const user = userEvent.setup();
+  const result = render(
+    <QueryClientProvider client={newQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+        <LocationProbe />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { user, ...result, location: () => currentLocation };
+}
