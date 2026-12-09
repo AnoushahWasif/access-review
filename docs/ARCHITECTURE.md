@@ -177,7 +177,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - There are no public pages to render on a server, and everything sits behind sign-in.
 - The ASP.NET Core app serves the built files, so cookies, CSP and CORS stay simple: same origin, no CORS at all.
 - Cost: no server components. Code-splitting is by route.
-- Checks run in CI only (Node isn't used on the development laptop; see TESTING.md): type check, ESLint, Vitest, Playwright with axe accessibility checks.
+- Checks: type check, ESLint, Vitest and the build run locally and in CI; Playwright with axe accessibility checks runs in CI (see TESTING.md). Vite 6 rather than 7, because the laptop's Node was 22.2 when `web/` was set up (#129 tracks the move).
 
 **14. Migrations are applied by a separate role at deploy, never at app startup.**
 - The app's role has no DDL rights, so SQL injection or a bug can't change the schema.
