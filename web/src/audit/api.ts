@@ -1,0 +1,89 @@
+import { api } from '../api/client';
+
+export interface AuditEvent {
+  seq: number;
+  id: string;
+  at: string;
+  actorUserId: string | null;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  data: unknown;
+  hash: string;
+}
+
+export interface ChainReport {
+  valid: boolean;
+  checked: number;
+  headSeq: number | null;
+  headHash: string;
+  brokenAt: { seq: number; reason: string } | null;
+}
+
+export const auditPageSize = 50;
+
+export interface AuditFilter {
+  targetType?: string;
+  targetId?: string;
+}
+
+export function fetchEvents(filter: AuditFilter, before?: number) {
+  const query = new URLSearchParams({ limit: String(auditPageSize) });
+  if (before !== undefined) {
+    query.set('before', String(before));
+  }
+  if (filter.targetType) {
+    query.set('targetType', filter.targetType);
+  }
+  if (filter.targetId) {
+    query.set('targetId', filter.targetId);
+  }
+  return api.get<AuditEvent[]>(`/audit-events?${query.toString()}`);
+}
+
+export const verifyChain = () => api.get<ChainReport>('/audit-events/verify');
+
+export const targetTypes = [
+  { value: 'campaign', label: 'Campaigns' },
+  { value: 'campaign_item', label: 'Campaign items' },
+  { value: 'remediation', label: 'Remediations' },
+  { value: 'system', label: 'Systems' },
+  { value: 'upload', label: 'Uploads' },
+  { value: 'user', label: 'Users' },
+  { value: 'invitation', label: 'Invitations' },
+] as const;
+
+const actionWords: Record<string, string> = {
+  'campaign.created': 'Campaign created',
+  'campaign.snapshot_taken': 'Snapshot taken',
+  'campaign.snapshot_failed': 'Snapshot failed',
+  'campaign.activated': 'Campaign activated',
+  'campaign.closed': 'Campaign closed',
+  'campaign.evidence_exported': 'Evidence downloaded',
+  'campaign_item.decided': 'Item decided',
+  'campaign_item.reassigned': 'Item reassigned',
+  'remediation.marked_done': 'Remediation marked done',
+  'remediation.verified': 'Remediation verified by sync',
+  'remediation.reopened': 'Remediation reopened: access still there',
+  'system.created': 'System added',
+  'system.synced': 'System synced',
+  'people.imported': 'People imported',
+  'user.role_changed': 'User changed',
+  'invitation.created': 'Invitation sent',
+  'invitation.accepted': 'Invitation accepted',
+};
+
+/** Known actions in words; anything newer than this list shows as the server names it. */
+export function actionText(action: string): string {
+  return actionWords[action] ?? action;
+}
+
+/** The event's data as "key: value" lines. Text only: nothing in it is ever treated as markup. */
+export function dataLines(data: unknown): string[] {
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    return data === null || data === undefined ? [] : [JSON.stringify(data)];
+  }
+  return Object.entries(data as Record<string, unknown>).map(
+    ([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
+  );
+}
