@@ -53,11 +53,11 @@ internal static class SystemEndpoints
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "That GitHub installation already has a system");
         }
         if (request.OwnerUserId is { } owner
-            && !await db.Users.AnyAsync(u => u.Id == owner && u.DisabledAt == null, cancellationToken))
+            && !await db.Users.AnyAsync(u => u.Id == owner && u.DisabledAt == null && u.Role != Roles.Auditor, cancellationToken))
         {
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
-                ["ownerUserId"] = ["The owner must be an active user."],
+                ["ownerUserId"] = ["The owner must be an active user who isn't an Auditor."],
             });
         }
 
