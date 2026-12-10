@@ -23,4 +23,6 @@ export default tseslint.config(
       'no-restricted-properties': ['error', { property: 'innerHTML' }, { property: 'outerHTML' }],
     },
   },
+  // The seed scripts run under Node, not in the browser.
+  { files: ['seed/**'], languageOptions: { globals: globals.node } },
 );
