@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
+import { PeoplePage } from './people/PeoplePage';
 import { ReviewsPage } from './reviews/ReviewsPage';
 import { RequireRole } from './shell/RequireRole';
 import { RequireSignedIn } from './shell/RequireSignedIn';
@@ -19,6 +20,7 @@ export function AppRoutes() {
         <Route element={<RequireRole roles={['admin', 'auditor']} />}>
           <Route path="/systems" element={<SystemsPage />} />
           <Route path="/systems/:id" element={<SystemPage />} />
+          <Route path="/people" element={<PeoplePage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
