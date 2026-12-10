@@ -153,7 +153,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 
 **10. Authorization is declared per endpoint and applied inside the query.**
 - A fallback policy requires sign-in everywhere, including URLs that match no endpoint, so an anonymous caller gets 401 and can't map which routes exist.
-- Every endpoint declares exactly one of `Admin`, `AdminOrAuditor`, `SignedIn` or `AllowAnonymous`. There's no separate reviewer policy: any signed-in user can be a reviewer, and what they see is decided by the query.
+- Every endpoint declares exactly one of `Admin`, `AdminOrAuditor`, `Reviewer`, `SignedIn` or `AllowAnonymous`. `Reviewer` means Admins and Members: deciding items uses it, because Auditors change nothing. Which items a reviewer sees is still decided by the query.
 - Reviewer data is filtered in SQL (`WHERE reviewer_user_id = @me`), not loaded first and checked afterwards. Asking for someone else's item returns 404.
 - Rules that depend on the item, such as never reviewing your own access, are in one handler and run again at decision time.
 - Check: a test lists every endpoint from ASP.NET Core's endpoint data source and fails if any has no explicit policy. The access matrix test (`TESTING.md`) runs every endpoint as every role.

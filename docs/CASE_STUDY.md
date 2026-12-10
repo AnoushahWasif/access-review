@@ -34,7 +34,7 @@ I wanted a tool that makes the honest path the easy one. It should check its own
 | Closing a campaign showed its result, then the message vanished | A component test that changed the campaign to closed, like the real server does | Keep the message on the page, not in the panel that disappears |
 | A new ASP.NET Core advisory broke restore on every branch the morning it was published | NuGet audit with warnings as errors | Moved to the 10.0.16 security release the same day |
 | Microsoft's base image had an unpatched libc CVE that I couldn't fix myself | Trivy in CI | Accepted with a written reason and a two-week expiry, and Dependabot now watches for the rebuilt image |
-| Auditors could end up deciding items if they manage someone in the HR data | Reading the server while building the auditor's screens | Filed ([#101](https://github.com/AnoushahWasif/access-review/issues/101)). It's a server change, and the UI hiding a button wouldn't be a fix |
+| Auditors could end up deciding items if they manage someone in the HR data | Reading the server while building the auditor's screens | A server fix, since hiding a button in the UI wouldn't be one: the snapshot skips Auditors, deciding needs the new `Reviewer` policy, and an Auditor can't own a system ([#101](https://github.com/AnoushahWasif/access-review/issues/101)) |
 | Dates wrapped mid-number on a phone | Looking at the screenshots CI took for this README | One CSS class |
 
 ## Results
@@ -50,7 +50,6 @@ The synthetic company (120 people, 317 grants across 5 systems) seeds through th
 ## What's next
 
 - **Pages:** an accept-invitation page and a users page ([#158](https://github.com/AnoushahWasif/access-review/issues/158)).
-- **Auditors as reviewers:** the server fix ([#101](https://github.com/AnoushahWasif/access-review/issues/101)).
 - **Open decisions:** how much personal data the audit log may keep ([#52](https://github.com/AnoushahWasif/access-review/issues/52)), and whose email the evidence should show ([#113](https://github.com/AnoushahWasif/access-review/issues/113)).
 - **TOTP hardening:** encrypt the keys at rest, and refuse a reused code ([#29](https://github.com/AnoushahWasif/access-review/issues/29), [#31](https://github.com/AnoushahWasif/access-review/issues/31)).
 - **Performance:** measure it at 1,000 people.
