@@ -209,6 +209,25 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Cost: Identity's columns we don't use (`email_confirmed`, `user_logins`) sit in the schema. By default Identity stores the TOTP key and recovery codes as plain text in `user_tokens` (an issue tracks encrypting them).
 - Check: a test walks every property in the EF model and fails if its column is missing from the migrated schema. A round-trip test creates a user, an authenticator key, recovery codes and a claim through the app role.
 
+**19. The local stack serves HTTPS too (day 15).**
+- Problem: every cookie is `Secure` with the `__Host-` prefix (decision 5), and ASP.NET Core's anti-forgery refuses plain-HTTP requests when its cookie is `Secure`. A plain `http://localhost` stack can't sign anyone in.
+- Options: relax the cookie rules in a "local" mode; put a TLS proxy in front (needs forwarded headers, #12); or have Kestrel serve HTTPS with a local certificate.
+- Choice: Kestrel serves `https://localhost:8443` with a self-signed certificate from `scripts/dev-cert.sh` (90 days, `localhost` and `127.0.0.1`). It's mounted read-only at runtime, gitignored, and never in an image. The cookie rules are the same everywhere, so there's no mode in which they're weaker.
+- Cost: the browser warns once. Scripts set `NODE_EXTRA_CA_CERTS` to trust the certificate; Playwright's browser ignores the warning, because it can't be given a CA.
+- Check: CI's smoke test calls `/health/live` with `curl --cacert`, so the certificate is checked, not skipped.
+
+**20. Seed data goes in through the public API, never straight into the database (day 15).**
+- Problem: demos and end-to-end tests need a realistic company: people, systems, grants, logins and an active campaign.
+- Options: SQL inserts, a `seed` command in the app with database access, or a script that uses the API the way an admin would.
+- Choice: `web/seed` generates a synthetic company (fixed seed, `example.test` addresses) and loads it through the API. It accepts the `bootstrap-admin` setup link with TOTP enrolment, invites the other logins, uploads the CSV files, and creates and activates a campaign. The app has no seeding back door and no known-password accounts.
+- Cost: seeding takes about a minute, mostly waiting out the 10-a-minute sign-in limit, and it needs an empty install with a fresh setup link.
+- Check: CI seeds the Compose stack with it before the Playwright tests, so the imports, the worker, the reviewer rule and the snapshot all run on generated data every time.
+
+**21. Accepted scan findings expire (day 15).**
+- Problem: Trivy can flag an OS package we can't fix yet, for example when the base image hasn't been rebuilt with Ubuntu's fix. Then every build fails until the publisher acts.
+- Choice: an accepted finding goes in `.trivyignore` with the reason and an `exp:` date, usually two weeks. After that date it fails the build again. Dependabot watches the base image digests, so the publisher's rebuild arrives as a pull request.
+- Check: the CI log says "Some vulnerabilities have been ignored" for each image, and every other count is zero.
+
 ## Database schema
 
 ```mermaid
@@ -315,9 +334,14 @@ ETag: "a1b2c4"
 
 ## Deployment
 
-- `docker compose up` runs postgres, migrate, web and worker. That's the main way to run it, with seeded synthetic data.
-- Images: multi-stage builds, the ASP.NET runtime base image pinned by digest, a non-root user, a read-only root filesystem.
-- CI builds the images and scans them with Trivy.
+- **`docker compose up`** runs postgres, migrate, web and worker (`compose.yaml`).
+  - migrate is the web image run with `migrate` and only the migrator's connection string. web and worker start only after it exits 0.
+  - Postgres creates the two roles from `.env` on first start (`deploy/postgres/init-roles.sh`) and isn't published to the host.
+  - The app is on `https://localhost:8443` (decision 19).
+- **Images:** one multi-stage `Dockerfile` with two targets, `web` and `worker`.
+  - The bases are chiseled Ubuntu images for ASP.NET and the .NET runtime, pinned by digest, with no shell and no package manager.
+  - Both run as the non-root `app` user, with a read-only root filesystem, every capability dropped, and `no-new-privileges`.
+- **CI:** builds both images, scans them with Trivy (fixable HIGH or CRITICAL findings fail, decision 21), starts the stack, smoke-tests it, seeds it (decision 20) and runs the Playwright tests.
 - A hosted demo on AWS is optional and needs approval for the cost. Options with prices go in `docs/DEPLOYMENT.md` on the deployment day. Likely a single small EC2 instance running compose, or App Runner + RDS.
 
 ## Plan
