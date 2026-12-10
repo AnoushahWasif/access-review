@@ -42,10 +42,10 @@ flowchart LR
 
 | Component | What it does | Built with |
 |-----------|--------------|------------|
-| `AccessReview.Web` | HTTP API under `/api/v1`, sign-in, authorization, serves the built SPA. Writes jobs for anything slow | ASP.NET Core minimal APIs, ASP.NET Core Identity, built-in OpenAPI |
+| `AccessReview.Web` | HTTP API under `/api/v1`, sign-in, authorization, serves the built SPA. Writes jobs for anything slow | ASP.NET Core minimal APIs, ASP.NET Core Identity |
 | `AccessReview.Worker` | Claims jobs from the `jobs` table and runs them: GitHub sync, CSV import, campaign snapshot, remediation verification | .NET worker service |
-| `AccessReview.Core` | Domain rules, EF Core `DbContext`, connectors, import parsing, risk hints, audit log. Shared by both hosts | EF Core 10 + Npgsql, CsvHelper |
-| `web/` | The UI: reviewer queue, admin screens, auditor views | React + TypeScript, Vite, React Router, TanStack Query and Table, Tailwind CSS, Radix primitives |
+| `AccessReview.Core` | Domain rules, EF Core `DbContext`, connectors, import parsing, risk hints, audit log. Shared by both hosts | EF Core 10 + Npgsql, its own small RFC 4180 CSV reader |
+| `web/` | The UI: reviewer queue, admin screens, auditor views | React + TypeScript, Vite, React Router, TanStack Query, Tailwind CSS. No component library: plain elements with ARIA where needed |
 | PostgreSQL | All state, including the job queue and audit log | PostgreSQL 18 |
 | `migrate` | Applies the numbered SQL migrations with a separate, more powerful database role. Never run by the app at startup | `AccessReview.Web migrate` (decision 17) |
 
