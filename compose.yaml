@@ -1,0 +1,72 @@
+# Local stack: postgres, a one-off migrate, the web app and the worker.
+#   scripts/dev-cert.sh            # once: a localhost certificate in .certs/
+#   cp .env.example .env           # then fill in the three passwords
+#   docker compose up --build
+# The app is then at https://localhost:8443 (self-signed, so the browser warns once).
+
+name: access-review
+
+x-app-db: &app-db "Host=postgres;Database=access_review;Username=access_review_app;Password=${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}"
+
+services:
+  postgres:
+    image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      MIGRATOR_DB_PASSWORD: ${MIGRATOR_DB_PASSWORD:?set MIGRATOR_DB_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./deploy/postgres/init-roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    healthcheck:
+      # Over TCP: during first-time setup postgres listens only on its socket, and isn't ready for the others.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d access_review"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    # Not published: only the app containers talk to the database.
+
+  migrate:
+    build: { context: ., target: web }
+    image: access-review-web:local
+    command: ["migrate"]
+    environment:
+      # Only the migrator's connection string: this container never runs as the app.
+      ConnectionStrings__Migrator: "Host=postgres;Database=access_review;Username=access_review_migrator;Password=${MIGRATOR_DB_PASSWORD}"
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  web:
+    build: { context: ., target: web }
+    image: access-review-web:local
+    environment:
+      ConnectionStrings__App: *app-db
+      App__PublicUrl: https://localhost:8443/
+      Kestrel__Certificates__Default__Path: /certs/localhost.crt
+      Kestrel__Certificates__Default__KeyPath: /certs/localhost.key
+    volumes:
+      - ./.certs:/certs:ro
+    ports:
+      - "127.0.0.1:8443:8443"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  worker:
+    build: { context: ., target: worker }
+    image: access-review-worker:local
+    environment:
+      ConnectionStrings__App: *app-db
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  postgres-data:

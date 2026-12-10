@@ -79,3 +79,58 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
           semgrep scan --error --metrics=off
           --config p/csharp --config p/owasp-top-ten --config p/github-actions
+
+  # The Compose stack (day 15): build both images, scan them, start everything and check it answers.
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Random passwords for this run only; every compose command below reads them, the cleanup steps too.
+      - name: Write .env
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+            echo "MIGRATOR_DB_PASSWORD=$(openssl rand -hex 24)"
+            echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
+          } > .env
+      - name: Build images
+        run: docker compose build
+      # Fixable HIGH or CRITICAL findings fail the build; ones with no fix yet are reported, not failed.
+      # Accepted findings live in .trivyignore, each with an expiry date.
+      - name: Trivy
+        run: |
+          for image in access-review-web:local access-review-worker:local; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+              -v "$PWD/.trivyignore:/trivyignore:ro" \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --no-progress --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /trivyignore \
+              --exit-code 1 "$image"
+          done
+      - name: Start the stack
+        run: |
+          scripts/dev-cert.sh
+          docker compose up -d
+      - name: Smoke test
+        run: |
+          curl_app() { curl --silent --show-error --cacert .certs/localhost.crt "$@"; }
+          for _ in $(seq 1 60); do
+            if curl_app --fail --output /dev/null https://localhost:8443/health/live 2>/dev/null; then break; fi
+            sleep 2
+          done
+          curl_app --fail https://localhost:8443/health/live
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$(docker compose ps -a -q migrate)")" = 0
+          test "$(docker inspect --format '{{.State.Running}}' "$(docker compose ps -q worker)")" = true
+          curl_app --fail https://localhost:8443/reviews | grep -q '<div id="root">'
+          test "$(curl_app --output /dev/null --write-out '%{http_code}' https://localhost:8443/api/v1/auth/me)" = 401
+          # The app role can write what bootstrap needs, and the command still refuses a second run.
+          docker compose run --rm web bootstrap-admin --email admin@example.test | grep -q 'accept#token='
+          ! docker compose run --rm web bootstrap-admin --email admin@example.test
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes

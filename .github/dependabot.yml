@@ -93,3 +93,30 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "eslint-plugin-react-hooks"
         update-types: ["version-update:semver-major"]
+
+  # Base images are pinned by digest; this proposes the new digest when Microsoft or Docker rebuild
+  # them, which is how OS fixes (like the libc6 one in .trivyignore) reach us. The same 7-day wait as
+  # packages; the .trivyignore expiry leaves room for it.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+    ignore:
+      # Node 22 matches package.json's engines; .NET 11 is a planned move.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # A new PostgreSQL major needs a dump and restore, not a bump.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]

@@ -1,0 +1,19 @@
+# Only what the build needs goes into the build context: no secrets, no local builds.
+.git
+.github
+.vs
+.vscode
+.idea
+.env
+.env.*
+.certs
+**/*.pem
+**/bin
+**/obj
+**/node_modules
+**/TestResults
+web/playwright-report
+web/test-results
+src/AccessReview.Web/wwwroot
+tests
+docs

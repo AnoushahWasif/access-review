@@ -1,0 +1,8 @@
+# Accepted findings, each with an expiry so it can't be forgotten. After the date Trivy reports it again.
+
+# libc6 2.39-0ubuntu8.12 in the chiseled .NET 10.0.16 images (digests from 8 Dec 2026). Ubuntu
+# fixed it in 8.13, but Microsoft hasn't rebuilt the images yet, and chiseled images have no
+# package manager to upgrade it ourselves. It needs control of a process's environment
+# (OUTPUT_CHARSET); these images have no shell, no setuid binaries and run as non-root.
+# Dependabot bumps the digests when the rebuild lands.
+CVE-2026-136270 exp:2026-12-24
