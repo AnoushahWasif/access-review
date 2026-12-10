@@ -61,7 +61,7 @@ export async function signOut(): Promise<void> {
  */
 export function safeNext(next: string | null): string {
   if (next === null || !next.startsWith('/') || next.startsWith('//') || next.includes('\\') || next.startsWith('/sign-in')) {
-    return '/reviews';
+    return '/';
   }
   return next;
 }
