@@ -1,23 +1,129 @@
 # access-review
 
-Quarterly user access reviews for small teams. Pull who has access to what from GitHub and CSV exports, let each manager keep or revoke every grant, check on the next sync that revoked access is really gone, and give auditors an evidence pack they can verify.
+[![CI](https://github.com/AnoushahWasif/access-review/actions/workflows/ci.yml/badge.svg)](https://github.com/AnoushahWasif/access-review/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Status:** in progress (day 1: requirements, architecture and threat model, to be agreed before code). Nothing runs yet.
+Quarterly user access reviews for small teams. It pulls who has access to what from GitHub and CSV exports, asks each manager to keep or revoke every grant, checks on the next sync that revoked access is really gone, and gives auditors an evidence pack they can verify.
 
-## Why
+SOC 2 and ISO 27001 both ask for periodic access reviews. At a 20 to 200 person company this usually means emailing managers a spreadsheet, chasing replies and screenshotting the result. Reviews get rubber-stamped, and nobody checks that a "remove" was actually done. This app does that loop end to end, with the checks a reviewer would otherwise skip.
 
-SOC 2 and ISO 27001 both ask for periodic access reviews. At a 20 to 200 person company this usually means exporting CSVs, emailing managers a spreadsheet, chasing replies and screenshotting the result. Reviews get rubber-stamped, and nobody checks that a "remove" was actually done. The commercial tools that fix this come bundled into compliance platforms priced for bigger companies.
+![A reviewer's queue: each grant grouped by person, with Keep and Revoke](docs/images/review-queue.png)
 
-## Planned
+All data in the screenshots is synthetic (every address is under `example.test`). The screenshots are taken by the Playwright run in CI, against the real app.
 
-- Imports: GitHub organisation (read-only GitHub App), CSV for any other system, CSV of people and managers from HR
-- Review campaigns with a frozen snapshot, one reviewer per item, no one reviewing their own access
-- Risk hints with their reasons: leaver still active, account with no owner, dormant, admin, rare for the person's team
-- Revocations tracked until a later sync shows the access is gone
-- Hash-chained audit log and an evidence export for auditors
+## What it does
 
-Stack: ASP.NET Core (.NET 10), PostgreSQL, React + TypeScript.
+- **Imports** people and managers from an HR CSV, and grants from GitHub (a read-only GitHub App) or a CSV per system. An upload that would remove more than 20% at once needs confirming: that's more often a cut-off export than a clean-up.
+- **Campaigns** freeze a snapshot of every grant in the chosen systems. Each grant goes to one reviewer: the person's manager, then the system owner, then an admin. Nobody reviews their own access.
+- **Risk hints with their reasons:** "Left the company on 2026-11-30", "No sign-in for 248 days", "2 of 14 in Engineering have this", no owner, privileged, outside collaborator. Keeping a flagged or privileged grant needs a written reason, and bulk keep is only offered for grants with no hints.
+
+  ![A flagged item asking for a reason before it can be kept](docs/images/reason-required.png)
+
+- **Keyboard first, usable on a phone:**
+  - `j`/`k` move, `y` keeps, `n` revokes, `x` selects.
+  - Two reviewers deciding the same item get a clear "someone changed this" message instead of a silent overwrite.
+- **Closing a campaign:**
+  - Open items become "not reviewed", never kept.
+  - Every revoke becomes a remediation for the system owner, due in 14 days.
+  - The next sync marks it verified when the grant is gone, or reopens it when "done" was claimed but the access is still there.
+- **A hash-chained audit log:** an edited, deleted or reordered event is detected at that event. Auditors can check the chain from the app.
+- **The evidence ZIP for auditors** holds the items, remediations, audit events, reviewer pace and reassignments, plus a manifest with each file's hash and the chain's head. CSV cells starting with `=`, `+`, `-` or `@` are defused for spreadsheets.
+
+| Campaign progress | Audit log after a chain check | Phone, 375 px |
+|---|---|---|
+| ![Campaign progress by reviewer and by system](docs/images/campaign-progress.png) | ![Audit log with the chain checked as intact](docs/images/audit-log.png) | ![The review queue on a phone](docs/images/review-queue-phone.png) |
+
+## Stack
+
+- **API and worker:** ASP.NET Core on .NET 10 (minimal APIs, Identity with TOTP), EF Core with Npgsql, PostgreSQL 18.
+- **Web:** React 19 and TypeScript, Vite, React Router, TanStack Query, Tailwind CSS. It's served by the API from the same origin, so no CORS.
+- **Tests:** xUnit with Testcontainers (a real PostgreSQL), Vitest and Testing Library, Playwright with axe.
+- **Delivery:** Docker (chiseled images, non-root), Docker Compose, and GitHub Actions running Gitleaks, Semgrep, Trivy, NuGet audit and npm audit.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    B[Browser<br/>React SPA] -->|same origin<br/>cookie + CSRF header| W
+    subgraph Container: web
+        W[ASP.NET Core<br/>API + static SPA files]
+    end
+    subgraph Container: worker
+        K[Worker<br/>jobs: sync, import, snapshot, verify]
+    end
+    W -->|app role| DB[(PostgreSQL)]
+    K -->|app role| DB
+    K -->|installation token| GH[GitHub REST API]
+    M[migrate command] -->|migrator role, at deploy only| DB
+```
+
+- **Slow work goes through a jobs table** in PostgreSQL. The web app writes a job, and the worker claims it, runs it and records the outcome.
+- **Two database roles.** The app role can't change the schema or edit the audit log. Migrations run separately with the migrator role, never at app start.
+- **Closed means closed.** A trigger refuses any change to a closed campaign's items, even from SQL.
+
+The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 21 recorded decisions, each with what was chosen and what it costs. The STRIDE threat model is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+
+## Quick start
+
+Needs Docker, Node 22, and `openssl` (Git Bash has it on Windows).
+
+```bash
+scripts/dev-cert.sh                  # a localhost certificate in .certs/ (gitignored)
+cp .env.example .env                 # fill in three passwords, e.g. openssl rand -hex 24
+docker compose up -d --build         # postgres, migrate, web, worker
+docker compose run --rm web bootstrap-admin --email admin@example.test
+```
+
+There's no page for that setup link yet ([#158](https://github.com/AnoushahWasif/access-review/issues/158)), so give it to the seed, which accepts it through the API and loads a synthetic company:
+
+```bash
+cd web && npm ci
+SEED_PASSWORD='<12+ characters>' NODE_EXTRA_CA_CERTS=../.certs/localhost.crt \
+  npm run seed -- --setup-link '<the link>' --campaign
+```
+
+Open https://localhost:8443. The browser warns about the self-signed certificate once. The seed prints every account it made, and the admin's TOTP key to add to an authenticator app. All accounts use `SEED_PASSWORD`.
+
+Running the tests: [docs/TESTING.md](docs/TESTING.md). Running it somewhere real, with two AWS options and their prices: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## Project structure
+
+```
+src/AccessReview.Core     rules, EF Core model, SQL migrations, imports, GitHub client, risk hints, audit chain, evidence
+src/AccessReview.Web      the HTTP API, sign-in, the migrate and bootstrap-admin commands; serves the web app
+src/AccessReview.Worker   runs jobs: imports, GitHub syncs, campaign snapshots
+tests/AccessReview.Tests  unit and integration tests, including the access matrix
+web/src                   the React app
+web/seed                  the synthetic company and its loader
+web/e2e                   Playwright tests and screenshots
+deploy/, compose.yaml     Postgres roles and the local stack
+docs/                     requirements, architecture, threat model, testing, deployment
+```
+
+## Results
+
+From CI on `main`, 10 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#results)):
+
+- **511 .NET tests pass**, against a real PostgreSQL. They include an access matrix that sends every endpoint every kind of caller (anonymous, admin, auditor, the assigned reviewer, another reviewer, the person whose access it is, a disabled user) and checks the status code. Another test fails the build if a new endpoint has no access rule.
+- **128 Vitest tests and 22 Playwright tests pass.** axe found no serious or critical accessibility problems on the 10 pages it checks.
+- **Trivy:** no fixable HIGH or CRITICAL vulnerabilities in either image, except one libc6 finding in Microsoft's base image, accepted until 24 Dec 2026 while a rebuild is pending.
+- **Seed:** the synthetic company (120 people, 317 grants across 5 systems) loads through the public API in about a minute. Most of that is waiting out the sign-in rate limit.
+
+## Limitations
+
+- **No page to accept an invitation or manage users yet** ([#158](https://github.com/AnoushahWasif/access-review/issues/158)). Both work through the API, and the seed uses them, but a new user can't sign up in the browser.
+- **Auditors can end up as reviewers** if they manage someone in the HR data or own a system, and can then decide items ([#101](https://github.com/AnoushahWasif/access-review/issues/101)).
+- **The audit log shows actor ids**, which auditors can't turn into emails ([#161](https://github.com/AnoushahWasif/access-review/issues/161)).
+- **TOTP:**
+  - A code can be used twice within its 30-second window ([#31](https://github.com/AnoushahWasif/access-review/issues/31)).
+  - TOTP keys and recovery codes are stored unencrypted ([#29](https://github.com/AnoushahWasif/access-review/issues/29)).
+- **GitHub's member API gives no email or last sign-in.** So GitHub accounts are linked to people by hand ([#82](https://github.com/AnoushahWasif/access-review/issues/82)), and they never get the dormant hint.
+- **Not built:** email reminders, single sign-on with the company's identity provider, and two-person approval for sensitive admin actions ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#3](https://github.com/AnoushahWasif/access-review/issues/3)).
+- **Testing and deployment:**
+  - Only Chromium is tested.
+  - The 1,000-person performance checks haven't been run.
+  - It isn't deployed anywhere.
 
 ## License
 
-MIT
+MIT, see [LICENSE](LICENSE). Third-party notices are in [NOTICE](NOTICE).
