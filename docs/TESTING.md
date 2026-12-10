@@ -12,7 +12,24 @@ How the app is tested, and what "done" means for each feature. Numbers in the re
 | End-to-end | Playwright + axe-core | Whole journeys in a real browser against the compose stack, plus automatic accessibility checks on every page | CI only |
 | Static and supply chain | Roslyn analyzers (warnings as errors), ESLint, Semgrep, Gitleaks, Trivy, `dotnet list package --vulnerable`, `npm audit` | Code smells, known-bad patterns, leaked secrets, vulnerable images and packages | CI (Gitleaks and analyzers locally too) |
 
-Frontend type check, lint, unit tests and build run on the laptop and in CI with the same npm scripts. Playwright needs the compose stack, so it runs in CI. On Windows, run Vitest from an upper-case drive path (`D:\...`): with `d:\...` it loads twice and every test fails with "failed to find the current suite".
+Frontend type check, lint, unit tests and build run on the laptop and in CI with the same npm scripts. Playwright needs the compose stack, so it runs in CI. It can run locally too, with Docker:
+
+```bash
+scripts/dev-cert.sh                      # once: the localhost certificate in .certs/
+cp .env.example .env                     # then fill in the three passwords
+docker compose up -d --build
+cd web && npx playwright install chromium
+NODE_EXTRA_CA_CERTS=../.certs/localhost.crt npx playwright test
+```
+
+Playwright's global setup seeds the empty install (decision 20), so it needs a fresh stack each run: `docker compose down --volumes` first. To look around a seeded stack by hand, run `bootstrap-admin` and pass its link to the seed instead:
+
+```bash
+docker compose run --rm web bootstrap-admin --email admin@example.test
+cd web && SEED_PASSWORD='<12+ characters>' NODE_EXTRA_CA_CERTS=../.certs/localhost.crt npm run seed -- --setup-link '<link>' --campaign
+```
+
+The seed prints the admin's TOTP key to add to an authenticator app. `npm run seed -- --out dir` only writes the CSV files, for uploading through the pages. On Windows, run Vitest from an upper-case drive path (`D:\...`): with `d:\...` it loads twice and every test fails with "failed to find the current suite".
 
 There are no mocks for the database or for our own code. The only fake is GitHub, replaced by recorded responses (decision 16), because tests must not depend on a live organisation or its rate limits.
 
@@ -69,7 +86,12 @@ The timings are recorded here with the machine and commit once measured. A test 
 
 ## Test data
 
-All data is synthetic. A seed generator (day 15) builds a made-up company with departments, managers, leavers, contractors, a few shared bot accounts, rare admin grants and dormant accounts. Each risk hint fires at least once, and a fixed random seed makes runs repeatable. GitHub fixtures are recorded from a throwaway test organisation and scrubbed of anything real before commit.
+All data is synthetic. `web/seed/generate.ts` builds a made-up company, the same one for the same seed:
+- **People:** a CEO and six departments with heads, about 6% contractors, and about 5% recent leavers.
+- **Five CSV systems** (AWS, Okta, Salesforce, Jira, Payroll), with owners. They include rare admin grants, a deploy bot with no email, a partner integration nobody in HR owns, dormant and never-used accounts, and a login that is a spreadsheet formula (for the evidence export).
+- **Addresses:** every one is under `example.test`.
+
+Every risk hint a CSV system can give fires at least once, and a unit test checks that. `outside_collaborator` comes only from GitHub, so the recorded GitHub fixtures cover it. Those fixtures are recorded from a throwaway test organisation and scrubbed of anything real before commit.
 
 ## Test report
 
@@ -77,4 +99,19 @@ CI uploads test results (TRX and the Playwright HTML report) as artifacts on eve
 
 ## Results
 
-Nothing yet: no code exists. Filled in from real runs as each day lands.
+From CI on `main` at `33f944b` (10 Dec 2026), the merge of day 15's end-to-end tests:
+
+| Suite | Result |
+|-------|--------|
+| .NET (unit and integration, real PostgreSQL 18) | 511 passed, 0 failed |
+| Vitest (components, API client, seed generator and loader) | 128 passed |
+| Playwright, Chromium | 22 passed in 1.5 minutes: the setup sign-ins (including an admin with TOTP), the reviewer journey, admin and auditor views, 375 px with the keyboard alone |
+| axe (WCAG 2.0/2.1 A and AA) | No serious or critical findings on the 10 pages checked: sign-in, my reviews, not found, systems, a system, people, campaigns (as admin and as auditor), a campaign, the audit log. Moderate and minor findings aren't gated or reported |
+| Trivy | 0 fixable HIGH or CRITICAL in either image, with one libc6 finding accepted until 24 Dec 2026 (`.trivyignore`) |
+
+The seed used in those runs (120 people) loaded through the API with these results:
+- **Grants:** 317 across the five systems: AWS 62, Okta 123, Salesforce 44, Jira 63, Payroll 25.
+- **Accounts linked to people by email:** AWS 57 of 59, Okta 120 of 121, Salesforce 42 of 43, Jira 62 of 62, Payroll 25 of 25. The ones not linked are the bots and the partner integration, on purpose.
+- **Campaign:** the snapshot and activation succeeded.
+
+Not measured yet: the performance checks above (1,000 people), Firefox and WebKit, and screen readers beyond what axe checks.
