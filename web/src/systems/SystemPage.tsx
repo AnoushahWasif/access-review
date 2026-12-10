@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { countsText, formatTime } from '../format';
+import { CsvImport } from '../imports/CsvImport';
 import { isFinished, useJob } from '../jobs/api';
 import { canChange } from '../shell/RequireRole';
 import { fetchSyncRuns, fetchSystems, kindLabel, startSync, systemsKey, type ConnectedSystem } from './api';
@@ -11,6 +12,7 @@ import { fetchSyncRuns, fetchSystems, kindLabel, startSync, systemsKey, type Con
 export function SystemPage() {
   const { id = '' } = useParams();
   const { data: me } = useMe();
+  const queryClient = useQueryClient();
   const systems = useQuery({ queryKey: systemsKey, queryFn: fetchSystems });
   const system = systems.data?.find((s) => s.id === id);
 
@@ -46,6 +48,17 @@ export function SystemPage() {
         {kindLabel[system.kind]} · added {formatTime(system.createdAt)}
       </p>
       {system.kind === 'github' && canChange(me) && <SyncNow system={system} />}
+      {system.kind === 'csv' && canChange(me) && (
+        <CsvImport
+          path={`/systems/${system.id}/import`}
+          title="Upload grants"
+          hint="Columns: account_id, login, email, entitlement, privileged, last_login. One row per grant; the file replaces what this system had."
+          onApplied={() => {
+            void queryClient.invalidateQueries({ queryKey: ['sync-runs', system.id] });
+            void queryClient.invalidateQueries({ queryKey: systemsKey });
+          }}
+        />
+      )}
       <SyncRuns systemId={system.id} />
     </>
   );

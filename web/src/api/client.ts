@@ -44,8 +44,14 @@ async function request<T>(method: string, path: string, body?: unknown, headers:
   if (method !== 'GET') {
     // SR3: every state-changing request carries the token, sign-in included.
     const token = csrfToken ?? (await freshCsrfToken());
-    init.headers = { ...init.headers, 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token };
-    init.body = JSON.stringify(body ?? {});
+    if (body instanceof FormData) {
+      // No Content-Type: the browser adds multipart/form-data with its boundary.
+      init.headers = { ...init.headers, 'X-XSRF-TOKEN': token };
+      init.body = body;
+    } else {
+      init.headers = { ...init.headers, 'Content-Type': 'application/json', 'X-XSRF-TOKEN': token };
+      init.body = JSON.stringify(body ?? {});
+    }
   }
   const response = await fetch(base + path, init);
   if (!response.ok) {
@@ -65,4 +71,5 @@ export const api = {
   get: <T>(path: string) => request<T>('GET', path),
   post: <T>(path: string, body?: unknown) => request<T>('POST', path, body),
   put: <T>(path: string, body?: unknown, headers?: Record<string, string>) => request<T>('PUT', path, body, headers),
+  upload: <T>(path: string, form: FormData) => request<T>('POST', path, form),
 };
