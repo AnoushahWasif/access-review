@@ -9,7 +9,7 @@ let currentLocation = '';
 
 function LocationProbe() {
   const location = useLocation();
-  currentLocation = location.pathname + location.search;
+  currentLocation = location.pathname + location.search + location.hash;
   return null;
 }
 
