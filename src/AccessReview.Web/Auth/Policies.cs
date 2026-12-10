@@ -10,8 +10,11 @@ internal static class Policies
     public const string Admin = "admin";
     public const string AdminOrAuditor = "admin-or-auditor";
 
+    /// <summary>Anyone who may decide items: Admins and Members. Auditors change nothing.</summary>
+    public const string Reviewer = "reviewer";
+
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        SignedIn, Admin, AdminOrAuditor,
+        SignedIn, Admin, AdminOrAuditor, Reviewer,
     };
 }

@@ -98,17 +98,22 @@ public sealed class SystemEndpointTests(PostgresFixture postgres)
     }
 
     [Fact]
-    public async Task AnOwnerMustBeAnActiveUser()
+    public async Task AnOwnerMustBeAnActiveUserWhoIsntAnAuditor()
     {
         await using var app = await StartAsync();
         using var admin = await AdminAsync(app);
         var (disabled, _) = await app.CreateUserAsync("gone@example.test");
         await app.WithUserAsync(disabled.Id, (users, u) => { u.DisabledAt = DateTimeOffset.UtcNow; return users.UpdateAsync(u); });
+        var (auditor, _) = await app.CreateUserAsync("auditor@example.test", Roles.Auditor);
 
         using var unknown = await CreateAsync(admin, new { name = "A", kind = "csv", ownerUserId = Guid.CreateVersion7() });
         using var gone = await CreateAsync(admin, new { name = "B", kind = "csv", ownerUserId = disabled.Id });
+        // Owners mark remediations done and review as a fallback; Auditors change nothing.
+        using var audits = await CreateAsync(admin, new { name = "C", kind = "csv", ownerUserId = auditor.Id });
 
-        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.BadRequest), (unknown.StatusCode, gone.StatusCode));
+        Assert.Equal(
+            (HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, HttpStatusCode.BadRequest),
+            (unknown.StatusCode, gone.StatusCode, audits.StatusCode));
     }
 
     [Fact]

@@ -7,7 +7,7 @@ public sealed record ReviewerPerson(Guid Id, Guid? UserId, Guid? ManagerId, stri
 
 /// <summary>
 /// Picks who reviews a grant (C1): the person's manager, then the system owner, then an Admin.
-/// A reviewer needs an enabled login and is never the person whose access it is (SR6).
+/// A reviewer needs an enabled login that isn't an Auditor, and is never the person whose access it is (SR6).
 /// </summary>
 public sealed class ReviewerRule
 {
@@ -16,7 +16,7 @@ public sealed class ReviewerRule
     private readonly IReadOnlyList<Guid> _admins;
 
     /// <param name="people">Everyone in the HR data, by id.</param>
-    /// <param name="enabledUsers">Logins that aren't disabled.</param>
+    /// <param name="enabledUsers">Logins that may review: not disabled, and not Auditors.</param>
     /// <param name="admins">Enabled Admins, in the order to try them.</param>
     public ReviewerRule(
         IReadOnlyDictionary<Guid, ReviewerPerson> people, IReadOnlySet<Guid> enabledUsers, IReadOnlyList<Guid> admins)

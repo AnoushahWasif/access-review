@@ -27,7 +27,10 @@ internal static class AuthSetup
                 .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin))
             .AddPolicy(Policies.AdminOrAuditor, policy => policy
                 .RequireAuthenticatedUser()
-                .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin, Roles.Auditor));
+                .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin, Roles.Auditor))
+            .AddPolicy(Policies.Reviewer, policy => policy
+                .RequireAuthenticatedUser()
+                .RequireClaim(AppClaimsFactory.RoleClaim, Roles.Admin, Roles.Member));
 
         services.AddAuthentication(IdentityConstants.ApplicationScheme)
             .AddIdentityCookies(cookies =>

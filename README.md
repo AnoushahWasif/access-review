@@ -112,7 +112,6 @@ From CI on `main`, 10 Dec 2026 (details and commits in [docs/TESTING.md](docs/TE
 ## Limitations
 
 - **No page to accept an invitation or manage users yet** ([#158](https://github.com/AnoushahWasif/access-review/issues/158)). Both work through the API, and the seed uses them, but a new user can't sign up in the browser.
-- **Auditors can end up as reviewers** if they manage someone in the HR data or own a system, and can then decide items ([#101](https://github.com/AnoushahWasif/access-review/issues/101)).
 - **The audit log shows actor ids**, which auditors can't turn into emails ([#161](https://github.com/AnoushahWasif/access-review/issues/161)).
 - **TOTP:**
   - A code can be used twice within its 30-second window ([#31](https://github.com/AnoushahWasif/access-review/issues/31)).

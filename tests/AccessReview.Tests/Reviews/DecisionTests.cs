@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using AccessReview.Core.Accounts;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using Microsoft.EntityFrameworkCore;
@@ -262,5 +263,25 @@ public sealed class DecisionTests(PostgresFixture postgres)
 
         Is(HttpStatusCode.Conflict, response);
         Assert.Contains("own access", (await response.JsonAsync()).GetProperty("title").GetString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAuditorCantDecideItemsTheyStillHold()
+    {
+        await using var s = await CreateAsync(postgres);
+        var etag = await ETagAsync(s.Lead, s.Plain);
+        // Made an Auditor after the snapshot assigned them items, then signed in again.
+        await s.App.WithUserAsync(s.LeadId, (users, u) => { u.Role = Roles.Auditor; return users.UpdateAsync(u); });
+        using var auditor = s.App.Browser();
+        await auditor.SignInAsync("lead@example.test");
+
+        using var decided = await DecideAsync(auditor, s.Plain, etag, "keep");
+        using var bulk = await PostAsync(auditor, "/api/v1/reviews/items/bulk-keep", new { itemIds = new[] { s.Plain2 } });
+
+        Is(HttpStatusCode.Forbidden, decided);
+        Is(HttpStatusCode.Forbidden, bulk);
+        await using var context = Context(s.App.Db);
+        Assert.False(await context.CampaignItems.AnyAsync(i => i.CampaignId == s.Campaign && i.Decision != null, Ct));
+        Assert.DoesNotContain(await ChainAsync(s.App.Db), e => e.Action == "campaign_item.decided");
     }
 }

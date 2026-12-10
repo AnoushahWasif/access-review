@@ -149,7 +149,8 @@ public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, TimePro
             .OrderBy(id => id == campaign.CreatedBy ? 0 : 1).ThenBy(id => id).ToList();
         var reviewers = new ReviewerRule(
             people.Values.ToDictionary(p => p.Id, p => new ReviewerPerson(p.Id, p.UserId, p.ManagerId, p.Status)),
-            users.Select(u => u.Id).ToHashSet(),
+            // Auditors change nothing, so the rule falls through to the next candidate (#101).
+            users.Where(u => u.Role != Roles.Auditor).Select(u => u.Id).ToHashSet(),
             admins);
 
         var active = people.Values.Where(p => p is { Status: PersonStatus.Active, Department: not null }).ToList();
