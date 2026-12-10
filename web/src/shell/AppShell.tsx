@@ -3,6 +3,11 @@ import { NavLink, Outlet, useNavigate } from 'react-router';
 import { setCsrfToken } from '../api/client';
 import { meKey, signOut, type CurrentUser } from '../auth/session';
 
+const links: { to: string; label: string; roles: CurrentUser['role'][] }[] = [
+  { to: '/reviews', label: 'My reviews', roles: ['admin', 'auditor', 'member'] },
+  { to: '/systems', label: 'Systems', roles: ['admin', 'auditor'] },
+];
+
 export function AppShell({ me }: { me: CurrentUser }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -28,9 +33,17 @@ export function AppShell({ me }: { me: CurrentUser }) {
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
           <span className="font-semibold">Access review</span>
           <nav aria-label="Main">
-            <NavLink to="/reviews" className={({ isActive }) => (isActive ? 'font-medium underline' : 'hover:underline')}>
-              My reviews
-            </NavLink>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1">
+              {links
+                .filter((link) => link.roles.includes(me.role))
+                .map((link) => (
+                  <li key={link.to}>
+                    <NavLink to={link.to} className={({ isActive }) => (isActive ? 'font-medium underline' : 'hover:underline')}>
+                      {link.label}
+                    </NavLink>
+                  </li>
+                ))}
+            </ul>
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-3 text-sm">
             <span className="truncate" title={me.email}>

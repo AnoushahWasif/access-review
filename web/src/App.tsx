@@ -4,7 +4,10 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
 import { ReviewsPage } from './reviews/ReviewsPage';
+import { RequireRole } from './shell/RequireRole';
 import { RequireSignedIn } from './shell/RequireSignedIn';
+import { SystemPage } from './systems/SystemPage';
+import { SystemsPage } from './systems/SystemsPage';
 
 export function AppRoutes() {
   return (
@@ -13,6 +16,10 @@ export function AppRoutes() {
       <Route element={<RequireSignedIn />}>
         <Route index element={<Navigate to="/reviews" replace />} />
         <Route path="/reviews" element={<ReviewsPage />} />
+        <Route element={<RequireRole roles={['admin', 'auditor']} />}>
+          <Route path="/systems" element={<SystemsPage />} />
+          <Route path="/systems/:id" element={<SystemPage />} />
+        </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
