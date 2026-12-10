@@ -29,3 +29,6 @@ src/AccessReview.Web/wwwroot/
 
 # Local TLS certificate for the Compose stack (scripts/dev-cert.sh).
 .certs/
+
+# Playwright: the seeded run's password, TOTP key and signed-in sessions. Never committed.
+web/e2e/.auth/
