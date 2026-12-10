@@ -2,3 +2,7 @@
 32140e351ca582f9c14e9706f7f38017171df371:tests/AccessReview.Tests/AppFactory.cs:generic-api-key:14
 # A deliberately common password in a test, split into two strings in the next commit.
 b16bedac77cf8da756555474679b8811c49e6757:tests/AccessReview.Tests/Accounts/InvitationTests.cs:generic-api-key:197
+# RFC 6238's public TOTP test key in a test, replaced by a derived value in the next commit.
+540304a0f7f278da6e3d61609b6aa6c478aeb9af:web/seed/load.test.ts:generic-api-key:10
+540304a0f7f278da6e3d61609b6aa6c478aeb9af:web/seed/load.test.ts:generic-api-key:120
+540304a0f7f278da6e3d61609b6aa6c478aeb9af:web/seed/load.test.ts:generic-api-key:148
