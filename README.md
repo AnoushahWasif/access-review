@@ -74,7 +74,9 @@ docker compose up -d --build         # postgres, migrate, web, worker
 docker compose run --rm web bootstrap-admin --email admin@example.test
 ```
 
-There's no page for that setup link yet ([#158](https://github.com/AnoushahWasif/access-review/issues/158)), so give it to the seed, which accepts it through the API and loads a synthetic company:
+Open the setup link it prints to create the first admin in the browser, with an authenticator app. Admins invite everyone else from the Users page.
+
+For a demo with data, give the link to the seed instead. It accepts the link through the API and loads a synthetic company:
 
 ```bash
 cd web && npm ci
@@ -111,7 +113,6 @@ From CI on `main`, 10 Dec 2026 (details and commits in [docs/TESTING.md](docs/TE
 
 ## Limitations
 
-- **No page to accept an invitation or manage users yet** ([#158](https://github.com/AnoushahWasif/access-review/issues/158)). Both work through the API, and the seed uses them, but a new user can't sign up in the browser.
 - **The audit log shows actor ids**, which auditors can't turn into emails ([#161](https://github.com/AnoushahWasif/access-review/issues/161)).
 - **TOTP:**
   - A code can be used twice within its 30-second window ([#31](https://github.com/AnoushahWasif/access-review/issues/31)).

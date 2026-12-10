@@ -49,7 +49,6 @@ The synthetic company (120 people, 317 grants across 5 systems) seeds through th
 
 ## What's next
 
-- **Pages:** an accept-invitation page and a users page ([#158](https://github.com/AnoushahWasif/access-review/issues/158)).
 - **Open decisions:** how much personal data the audit log may keep ([#52](https://github.com/AnoushahWasif/access-review/issues/52)), and whose email the evidence should show ([#113](https://github.com/AnoushahWasif/access-review/issues/113)).
 - **TOTP hardening:** encrypt the keys at rest, and refuse a reused code ([#29](https://github.com/AnoushahWasif/access-review/issues/29), [#31](https://github.com/AnoushahWasif/access-review/issues/31)).
 - **Performance:** measure it at 1,000 people.

@@ -27,7 +27,8 @@ Counts are from CI on `main`, 10 Dec 2026: 511 .NET test cases (364 test methods
 | **SR15:** secrets stay out of logs and responses | `InvitationTests`: `IssuingAndAcceptingAreAuditedAndTheTokenNeverIs`, `OnlyTheTokensHashIsStored`. `GitHubAppKeyTests.TheKeyNeverPrints`. `MigrateCommandTests.UnreachableDatabaseFailsWithoutLeakingThePassword`. `UserManagementTests.TheListShowsEveryUserAndNoSecrets` |
 | **SR16:** the GitHub App asks for read-only access | `GitHubOrganisationTests.TheAppManifestAsksForReadOnlyAccessAndNoWebhook` |
 | **UI:** the reviewer journey | `reviewer.spec.ts`: keep with a reason, revoke, bulk keep offered only for items without hints. Vitest: `ReviewsPage.test.tsx`, `SignInPage.test.tsx` |
-| **UI:** accessibility | `accessibility.spec.ts`: axe on 10 pages, with no serious or critical findings allowed |
+| **UI:** invitations and users | `invitation.spec.ts`: an Admin invites an Admin, who enrols TOTP from the QR page, can't reuse the link, and signs in. Vitest: `AcceptPage.test.tsx`, `UsersPage.test.tsx` |
+| **UI:** accessibility | `accessibility.spec.ts`: axe on 12 pages, with no serious or critical findings allowed |
 | **UI:** 375 px and keyboard only | `phone.spec.ts`: no sideways scroll, and an item reached with Tab and revoked with `n` |
 
 ## Not covered yet
@@ -36,4 +37,3 @@ Counts are from CI on `main`, 10 Dec 2026: 511 .NET test cases (364 test methods
 - **SR15 as one test:** no single test plants the password, the invitation token and the GitHub key, runs a full journey and scans every log line and response for all three. Each secret is checked where it's used.
 - **Performance:** the snapshot, the item list and the evidence export at 1,000 people (TESTING.md, performance checks) haven't been measured. The seed generator can make that company (`--people 1000`).
 - **Browsers:** only Chromium. There's no screen-reader testing beyond axe.
-- **Invitation pages:** the accept page and the users page don't exist yet ([#158](https://github.com/AnoushahWasif/access-review/issues/158)), so there are no browser tests for them.
