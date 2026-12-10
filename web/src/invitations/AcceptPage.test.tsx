@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { csrf, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { groupedSecret, tokenFromHash } from './api';
@@ -206,13 +206,16 @@ test('opening a link again in the same tab checks it again', async () => {
       return { status: 201, body: { status: 'account_created' } };
     },
   });
-  const { user, navigateTo } = renderApp('/accept#token=tok-123');
+  const { user } = renderApp('/accept#token=tok-123');
 
   await choosePassword(user);
   await user.click(screen.getByRole('button', { name: 'Create account' }));
   await screen.findByText('Your account is ready.');
-  // Same path, new fragment: the browser doesn't reload the page.
-  await navigateTo('/accept#token=tok-123');
+  // What the browser does when the link is opened again: a fragment change and a hashchange event, no reload.
+  await act(async () => {
+    window.location.hash = '#token=tok-123';
+    await new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
+  });
 
   expect(await screen.findByRole('alert')).toHaveTextContent('This link can’t be used');
   expect(api.calls.filter((c) => c.path === '/invitations/preview')).toHaveLength(2);

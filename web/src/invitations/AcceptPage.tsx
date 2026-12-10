@@ -17,18 +17,25 @@ export function AcceptPage() {
   const location = useLocation();
   const navigate = useNavigate();
   // Read from the fragment, then dropped from the address bar so it isn't kept in history or bookmarks.
-  // Tied to the navigation that brought it: opening a link again in this tab only changes the
-  // fragment, so the page doesn't reload, and the same token must still start a fresh check.
-  const [link, setLink] = useState(() => ({ token: tokenFromHash(location.hash), from: location.key }));
+  const [link, setLink] = useState(() => ({ token: tokenFromHash(location.hash), visit: 0 }));
   useEffect(() => {
-    if (location.hash === '') {
-      return;
+    if (location.hash !== '') {
+      void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
     }
-    if (location.key !== link.from) {
-      setLink({ token: tokenFromHash(location.hash), from: location.key });
+  }, [location, navigate]);
+  // Opening a link again in this tab changes only the fragment: no reload, and React Router
+  // doesn't see it. Each one starts a fresh check, even of the same token.
+  useEffect(() => {
+    function onHashChange() {
+      const token = tokenFromHash(window.location.hash);
+      if (token !== null) {
+        setLink((current) => ({ token, visit: current.visit + 1 }));
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      }
     }
-    void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
-  }, [location, navigate, link.from]);
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
   return (
     <main id="main" className="mx-auto mt-16 max-w-md px-4 pb-16">
@@ -36,13 +43,13 @@ export function AcceptPage() {
       {link.token === null ? (
         <p>This page needs the link from your invitation. Open the link you were sent, or ask an admin for a new one.</p>
       ) : (
-        <AcceptFlow key={link.from} token={link.token} visit={link.from} />
+        <AcceptFlow key={link.visit} token={link.token} visit={link.visit} />
       )}
     </main>
   );
 }
 
-function AcceptFlow({ token, visit }: { token: string; visit: string }) {
+function AcceptFlow({ token, visit }: { token: string; visit: number }) {
   const preview = useQuery({
     queryKey: ['invitation-preview', token, visit],
     queryFn: () => previewInvitation(token),
