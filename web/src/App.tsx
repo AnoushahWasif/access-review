@@ -1,12 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { BrowserRouter, Route, Routes } from 'react-router';
+import { AuditPage } from './audit/AuditPage';
 import { CampaignPage } from './campaigns/CampaignPage';
 import { CampaignsPage } from './campaigns/CampaignsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
 import { PeoplePage } from './people/PeoplePage';
 import { ReviewsPage } from './reviews/ReviewsPage';
+import { Home } from './shell/Home';
 import { RequireRole } from './shell/RequireRole';
 import { RequireSignedIn } from './shell/RequireSignedIn';
 import { SystemPage } from './systems/SystemPage';
@@ -17,7 +19,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/sign-in" element={<SignInPage />} />
       <Route element={<RequireSignedIn />}>
-        <Route index element={<Navigate to="/reviews" replace />} />
+        <Route index element={<Home />} />
         <Route path="/reviews" element={<ReviewsPage />} />
         <Route element={<RequireRole roles={['admin', 'auditor']} />}>
           <Route path="/systems" element={<SystemsPage />} />
@@ -25,6 +27,7 @@ export function AppRoutes() {
           <Route path="/campaigns" element={<CampaignsPage />} />
           <Route path="/campaigns/:id" element={<CampaignPage />} />
           <Route path="/people" element={<PeoplePage />} />
+          <Route path="/audit" element={<AuditPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
