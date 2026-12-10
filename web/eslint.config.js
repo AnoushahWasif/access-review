@@ -6,7 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 export default tseslint.config(
-  { ignores: ['node_modules', '../src'] },
+  { ignores: ['node_modules', '../src', 'playwright-report', 'test-results'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   react.configs.flat.recommended,
@@ -23,6 +23,6 @@ export default tseslint.config(
       'no-restricted-properties': ['error', { property: 'innerHTML' }, { property: 'outerHTML' }],
     },
   },
-  // The seed scripts run under Node, not in the browser.
-  { files: ['seed/**'], languageOptions: { globals: globals.node } },
+  // The seed scripts and the Playwright tests run under Node, not in the browser.
+  { files: ['seed/**', 'e2e/**', 'playwright.config.ts'], languageOptions: { globals: globals.node } },
 );
