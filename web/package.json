@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b",
     "lint": "eslint . --max-warnings 0",
-    "test": "vitest run"
+    "test": "vitest run",
+    "seed": "node seed/cli.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.7",
