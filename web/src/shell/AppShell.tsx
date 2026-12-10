@@ -9,6 +9,7 @@ const links: { to: string; label: string; roles: CurrentUser['role'][] }[] = [
   { to: '/systems', label: 'Systems', roles: ['admin', 'auditor'] },
   { to: '/people', label: 'People', roles: ['admin', 'auditor'] },
   { to: '/audit', label: 'Audit log', roles: ['admin', 'auditor'] },
+  { to: '/users', label: 'Users', roles: ['admin'] },
 ];
 
 export function AppShell({ me }: { me: CurrentUser }) {

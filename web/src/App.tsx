@@ -14,6 +14,7 @@ import { RequireRole } from './shell/RequireRole';
 import { RequireSignedIn } from './shell/RequireSignedIn';
 import { SystemPage } from './systems/SystemPage';
 import { SystemsPage } from './systems/SystemsPage';
+import { UsersPage } from './users/UsersPage';
 
 export function AppRoutes() {
   return (
@@ -30,6 +31,9 @@ export function AppRoutes() {
           <Route path="/campaigns/:id" element={<CampaignPage />} />
           <Route path="/people" element={<PeoplePage />} />
           <Route path="/audit" element={<AuditPage />} />
+        </Route>
+        <Route element={<RequireRole roles={['admin']} />}>
+          <Route path="/users" element={<UsersPage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
       </Route>
