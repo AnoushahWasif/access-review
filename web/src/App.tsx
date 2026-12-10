@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from 'react-router';
 import { AuditPage } from './audit/AuditPage';
 import { CampaignPage } from './campaigns/CampaignPage';
 import { CampaignsPage } from './campaigns/CampaignsPage';
+import { AcceptPage } from './invitations/AcceptPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
 import { PeoplePage } from './people/PeoplePage';
@@ -18,6 +19,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/sign-in" element={<SignInPage />} />
+      <Route path="/accept" element={<AcceptPage />} />
       <Route element={<RequireSignedIn />}>
         <Route index element={<Home />} />
         <Route path="/reviews" element={<ReviewsPage />} />

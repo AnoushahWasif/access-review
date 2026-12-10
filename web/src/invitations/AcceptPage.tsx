@@ -1,0 +1,240 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useState, type FormEvent } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { ApiError } from '../api/client';
+import { problemText } from '../api/problem';
+import { QrCode } from './QrCode';
+import { acceptInvitation, groupedSecret, previewInvitation, tokenFromHash, type InvitationPreview } from './api';
+
+const inputClass = 'mt-1 block w-full rounded border border-slate-500 px-3 py-2 text-base';
+const buttonClass = 'min-h-11 w-full rounded bg-blue-800 px-4 py-2 font-medium text-white hover:bg-blue-900 disabled:opacity-60';
+const minLength = 12;
+const maxLength = 128;
+
+const roleText = { admin: 'an Admin', auditor: 'an Auditor', member: 'a Member' } as const;
+
+export function AcceptPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Read once, then dropped from the address bar so it isn't kept in history or bookmarks.
+  const [token] = useState(() => tokenFromHash(location.hash));
+  useEffect(() => {
+    if (location.hash !== '') {
+      void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    }
+  }, [location, navigate]);
+
+  const preview = useQuery({
+    queryKey: ['invitation-preview', token],
+    queryFn: () => previewInvitation(token ?? ''),
+    enabled: token !== null,
+    // Every preview makes a new authenticator secret; refetching would swap the QR code mid-scan.
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const [done, setDone] = useState(false);
+
+  let body;
+  if (token === null) {
+    body = <p>This page needs the link from your invitation. Open the link you were sent, or ask an admin for a new one.</p>;
+  } else if (done) {
+    body = (
+      <div role="status">
+        <p>Your account is ready.</p>
+        <Link to="/sign-in" className="mt-4 inline-block font-medium text-blue-800 underline">
+          Sign in
+        </Link>
+      </div>
+    );
+  } else if (preview.isPending) {
+    body = <p role="status">Checking your link…</p>;
+  } else if (preview.isError) {
+    body = (
+      <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-900">
+        {problemText(preview.error)}
+      </p>
+    );
+  } else {
+    body = (
+      <AcceptForm
+        token={token}
+        preview={preview.data}
+        onNewCode={() => void preview.refetch()}
+        refreshing={preview.isFetching}
+        onDone={() => setDone(true)}
+      />
+    );
+  }
+
+  return (
+    <main id="main" className="mx-auto mt-16 max-w-md px-4 pb-16">
+      <h1 className="mb-6 text-2xl font-semibold">Set up your account</h1>
+      {body}
+    </main>
+  );
+}
+
+interface FormProps {
+  token: string;
+  preview: InvitationPreview;
+  onNewCode: () => void;
+  refreshing: boolean;
+  onDone: () => void;
+}
+
+function AcceptForm({ token, preview, onNewCode, refreshing, onDone }: FormProps) {
+  const ids = { password: useId(), confirm: useId(), code: useId(), error: useId(), hint: useId() };
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [wantsTotp, setWantsTotp] = useState(false);
+  const [code, setCode] = useState('');
+  const [problem, setProblem] = useState<{ text: string; field: 'password' | 'confirm' | 'code' | null } | null>(null);
+  const [unusable, setUnusable] = useState<string | null>(null);
+  const totp = preview.totpRequired || wantsTotp;
+
+  const accept = useMutation({
+    mutationFn: acceptInvitation,
+    onSuccess: onDone,
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 404) {
+        setUnusable(problemText(error));
+        return;
+      }
+      const fields = error instanceof ApiError ? Object.keys(error.problem.errors ?? {}) : [];
+      setProblem({
+        text: problemText(error),
+        field: fields.includes('code') ? 'code' : fields.some((f) => f.startsWith('Password')) ? 'password' : null,
+      });
+    },
+  });
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (password.length < minLength || password.length > maxLength) {
+      setProblem({ text: `Choose a password of ${String(minLength)} to ${String(maxLength)} characters.`, field: 'password' });
+      return;
+    }
+    if (password !== confirm) {
+      setProblem({ text: 'The two passwords don’t match.', field: 'confirm' });
+      return;
+    }
+    const digits = code.replace(/\s/g, '');
+    if (totp && !/^\d{6}$/.test(digits)) {
+      setProblem({ text: 'Enter the 6 digits your authenticator app shows.', field: 'code' });
+      return;
+    }
+    setProblem(null);
+    accept.mutate(totp ? { token, password, enrolment: preview.enrolment, code: digits } : { token, password });
+  }
+
+  function newCode() {
+    setCode('');
+    setProblem(null);
+    onNewCode();
+  }
+
+  if (unusable !== null) {
+    return (
+      <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-900">
+        {unusable}
+      </p>
+    );
+  }
+
+  const describedBy = (field: 'password' | 'confirm' | 'code', extra?: string) =>
+    [problem?.field === field ? ids.error : null, extra].filter(Boolean).join(' ') || undefined;
+
+  return (
+    <form onSubmit={onSubmit} noValidate className="space-y-5">
+      <p>
+        You’ve been invited as {roleText[preview.role]}. Your sign-in is <strong className="break-all">{preview.email}</strong>.
+      </p>
+      {/* For password managers, so they save the new password under the right email. */}
+      <input type="email" name="username" autoComplete="username" value={preview.email} readOnly hidden />
+      <div>
+        <label htmlFor={ids.password} className="block font-medium">
+          Password
+        </label>
+        <input
+          id={ids.password}
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          aria-invalid={problem?.field === 'password'}
+          aria-describedby={describedBy('password', ids.hint)}
+          className={inputClass}
+        />
+        <p id={ids.hint} className="mt-1 text-sm text-slate-700">
+          At least {minLength} characters. A few unrelated words work well.
+        </p>
+      </div>
+      <div>
+        <label htmlFor={ids.confirm} className="block font-medium">
+          Password again
+        </label>
+        <input
+          id={ids.confirm}
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          aria-invalid={problem?.field === 'confirm'}
+          aria-describedby={describedBy('confirm')}
+          className={inputClass}
+        />
+      </div>
+
+      {preview.totpRequired ? (
+        <p>Admins sign in with a code from an authenticator app as well as a password. Set it up now: the account isn’t created without it.</p>
+      ) : (
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={wantsTotp} onChange={(e) => setWantsTotp(e.target.checked)} className="size-5" />
+          Also use an authenticator app to sign in (optional)
+        </label>
+      )}
+
+      {totp && (
+        <fieldset className="space-y-3 rounded border border-slate-300 p-4">
+          <legend className="px-1 font-medium">Authenticator app</legend>
+          <p>Scan this code with your authenticator app.</p>
+          <QrCode text={preview.totpUri} label="QR code to add this account to an authenticator app" />
+          <p className="text-sm">
+            Can’t scan it? Enter this key instead: <code className="break-all font-mono">{groupedSecret(preview.totpSecret)}</code>
+          </p>
+          <div>
+            <label htmlFor={ids.code} className="block font-medium">
+              6-digit code from the app
+            </label>
+            <input
+              id={ids.code}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              aria-invalid={problem?.field === 'code'}
+              aria-describedby={describedBy('code')}
+              className={inputClass}
+            />
+          </div>
+          {problem?.field === 'code' && (
+            <button type="button" onClick={newCode} disabled={refreshing} className="text-blue-800 underline">
+              {refreshing ? 'Getting a new code…' : 'Show a new QR code'}
+            </button>
+          )}
+        </fieldset>
+      )}
+
+      {problem && (
+        <p id={ids.error} role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-900">
+          {problem.text}
+        </p>
+      )}
+      <button type="submit" disabled={accept.isPending || refreshing} className={buttonClass}>
+        {accept.isPending ? 'Creating your account…' : 'Create account'}
+      </button>
+    </form>
+  );
+}
