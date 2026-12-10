@@ -99,11 +99,12 @@ jobs:
       - name: Build images
         run: docker compose build
       # Fixable HIGH or CRITICAL findings fail the build; ones with no fix yet are reported, not failed.
-      # Accepted findings live in .trivyignore, each with an expiry date.
+      # Accepted findings live in .trivyignore, each with an expiry date. Its cache stays in the runner's
+      # temp folder: the container runs as root, and a root-owned ~/.cache blocks Playwright's install.
       - name: Trivy
         run: |
           for image in access-review-web:local access-review-worker:local; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" \
               -v "$PWD/.trivyignore:/trivyignore:ro" \
               aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
               image --no-progress --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /trivyignore \
