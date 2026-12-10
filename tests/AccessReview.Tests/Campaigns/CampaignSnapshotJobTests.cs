@@ -166,6 +166,24 @@ public sealed class CampaignSnapshotJobTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AuditorsAreNeverReviewers()
+    {
+        var db = await OrgAsync();
+        await using (var app = await db.OpenAsAppAsync())
+        {
+            // Mia manages the engineers and Olu owns the system, but Auditors change nothing.
+            await Sql.ExecAsync(app, "UPDATE users SET role = 'auditor' WHERE id IN ($1, $2)", _manager, _owner);
+        }
+        var campaign = await CampaignAsync(db, _aws);
+
+        await SnapshotAsync(db, campaign);
+
+        var items = await ItemsAsync(db, campaign);
+        Assert.Equal(Snapshot.Ready, (await ReadCampaignAsync(db, campaign)).SnapshotStatus);
+        Assert.All(items.Values, i => Assert.Equal(_admin, i.ReviewerUserId));
+    }
+
+    [Fact]
     public async Task ItemsCarryTheirHintsAndReasons()
     {
         var db = await OrgAsync();
