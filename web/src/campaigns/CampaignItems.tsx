@@ -4,7 +4,7 @@ import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { hintText } from '../reviews/api';
 import { canChange } from '../shell/RequireRole';
-import { fetchUsers } from '../systems/api';
+import { fetchUsers, usersKey } from '../users/api';
 import { campaignKey, fetchItems, itemPageSize, reassignItem, type CampaignDetail, type CampaignItem, type ItemFilter } from './api';
 
 const decisionLabel = { keep: 'Kept', revoke: 'Revoked', not_reviewed: 'Not reviewed' } as const;
@@ -169,7 +169,7 @@ function Reassign({ campaignId, item }: { campaignId: string; item: CampaignItem
   const [reason, setReason] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { data: users } = useQuery({ queryKey: ['users'], queryFn: fetchUsers, enabled: open });
+  const { data: users } = useQuery({ queryKey: usersKey, queryFn: fetchUsers, enabled: open });
   // Auditors can't decide anything, and disabled users can't sign in.
   const candidates = (users ?? []).filter((u) => u.disabledAt === null && u.role !== 'auditor' && u.id !== item.reviewerUserId);
 
