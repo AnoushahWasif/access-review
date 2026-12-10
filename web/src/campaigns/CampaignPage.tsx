@@ -1,0 +1,298 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { ApiError } from '../api/client';
+import { problemText } from '../api/problem';
+import { useMe } from '../auth/session';
+import { formatTime } from '../format';
+import { canChange } from '../shell/RequireRole';
+import {
+  activateCampaign,
+  campaignKey,
+  campaignsKey,
+  closeCampaign,
+  evidenceUrl,
+  fetchCampaign,
+  progressText,
+  statusLabel,
+  type CampaignDetail,
+} from './api';
+import { CampaignItems } from './CampaignItems';
+
+export const snapshotPollMs = 2000;
+
+export function CampaignPage() {
+  const { id = '' } = useParams();
+  const { data: me } = useMe();
+  // Kept here: once closed, the page reloads and the close panel is gone.
+  const [closedNote, setClosedNote] = useState<string | null>(null);
+  const { data, isPending, error } = useQuery({
+    queryKey: campaignKey(id),
+    queryFn: () => fetchCampaign(id),
+    // The snapshot runs in the worker; check again until it's done.
+    refetchInterval: (query) => (query.state.data?.campaign.snapshotStatus === 'pending' ? snapshotPollMs : false),
+  });
+
+  if (isPending) {
+    return <p role="status">Loading…</p>;
+  }
+  if (error instanceof ApiError && error.status === 404) {
+    return (
+      <>
+        <h1 className="text-xl font-semibold">Campaign not found</h1>
+        <p className="mt-2">
+          <Link to="/campaigns" className="text-blue-800 underline">
+            Back to campaigns
+          </Link>
+        </p>
+      </>
+    );
+  }
+  if (!data) {
+    return <p role="alert">Couldn’t load the campaign. Reload the page to try again.</p>;
+  }
+
+  const { campaign } = data;
+  return (
+    <>
+      <p className="text-sm">
+        <Link to="/campaigns" className="text-blue-800 underline">
+          Campaigns
+        </Link>
+      </p>
+      <h1 className="mt-1 text-xl font-semibold break-words">{campaign.name}</h1>
+      <p className="mt-1 text-sm text-slate-700">
+        <span className="rounded bg-slate-200 px-2 text-slate-900">{statusLabel[campaign.status]}</span> · due {campaign.dueOn} · {progressText(campaign)}
+      </p>
+      <Snapshot detail={data} />
+      {canChange(me) && campaign.status === 'draft' && <Activate detail={data} />}
+      {canChange(me) && campaign.status === 'active' && <Close detail={data} onClosed={setClosedNote} />}
+      {closedNote && (
+        <p role="status" className="mt-4">
+          {closedNote}
+        </p>
+      )}
+      {campaign.status === 'closed' && (
+        <p className="mt-4">
+          Closed {formatTime(campaign.closedAt)}.{' '}
+          <a href={evidenceUrl(campaign.id)} download className="text-blue-800 underline">
+            Download the evidence (ZIP)
+          </a>
+          <span className="block text-sm text-slate-700">Each download is recorded in the audit log.</span>
+        </p>
+      )}
+      <Progress detail={data} />
+      {campaign.snapshotStatus === 'ready' && <CampaignItems detail={data} />}
+    </>
+  );
+}
+
+function Snapshot({ detail }: { detail: CampaignDetail }) {
+  const { campaign, snapshotProblems } = detail;
+  return (
+    <div aria-live="polite" className="mt-4">
+      {campaign.snapshotStatus === 'pending' && <p role="status">Copying the grants into this campaign… this page updates when it’s done.</p>}
+      {campaign.snapshotStatus === 'failed' && (
+        <p role="alert" className="text-red-800">
+          The snapshot failed, so this campaign can’t be used. Create a new one.
+        </p>
+      )}
+      {campaign.snapshotStatus === 'ready' && campaign.snapshotAt && (
+        <p className="text-sm text-slate-700">Grants as of {formatTime(campaign.snapshotAt)}.</p>
+      )}
+      {snapshotProblems.length > 0 && (
+        <div className="mt-2 rounded border border-amber-300 bg-amber-50 p-3">
+          <p className="font-medium">Snapshot problems</p>
+          <ul className="mt-1 list-disc pl-5 text-sm">
+            {snapshotProblems.map((p) => (
+              <li key={p} className="break-words">
+                {p}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function useRefresh(id: string) {
+  const queryClient = useQueryClient();
+  return async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: campaignKey(id) }),
+      queryClient.invalidateQueries({ queryKey: campaignsKey }),
+      queryClient.invalidateQueries({ queryKey: ['campaign-items', id] }),
+    ]);
+  };
+}
+
+function Activate({ detail }: { detail: CampaignDetail }) {
+  const { campaign } = detail;
+  const refresh = useRefresh(campaign.id);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onActivate() {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await activateCampaign(campaign.id);
+    } catch (error) {
+      const stranded = error instanceof ApiError && typeof error.problem.items === 'number' ? error.problem.items : 0;
+      setProblem(
+        stranded > 0
+          ? `${String(stranded)} ${stranded === 1 ? 'item is' : 'items are'} assigned to a disabled user. Reassign ${stranded === 1 ? 'it' : 'them'} below, then activate.`
+          : problemText(error),
+      );
+    } finally {
+      setBusy(false);
+      await refresh();
+    }
+  }
+
+  return (
+    <div className="mt-4">
+      <button
+        type="button"
+        disabled={busy || campaign.snapshotStatus !== 'ready'}
+        onClick={() => void onActivate()}
+        className="min-h-11 rounded bg-blue-800 px-4 font-medium text-white disabled:opacity-60"
+      >
+        Activate
+      </button>
+      <p className="mt-1 text-sm text-slate-700">Reviewers see their items once it’s active.</p>
+      {problem && (
+        <p role="alert" className="mt-2 text-red-800">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Close({ detail, onClosed }: { detail: CampaignDetail; onClosed: (note: string) => void }) {
+  const { campaign } = detail;
+  const refresh = useRefresh(campaign.id);
+  const ids = { reason: useId(), heading: useId() };
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const openItems = campaign.items - campaign.decided;
+
+  async function onClose() {
+    if (openItems > 0 && reason.trim() === '') {
+      setProblem('Write why the campaign is closing with items still open.');
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      const result = await closeCampaign(campaign.id, reason.trim() === '' ? null : reason.trim());
+      onClosed(
+        `Closed. ${String(result.notReviewed)} marked not reviewed, ${String(result.remediations)} ${result.remediations === 1 ? 'remediation' : 'remediations'} for system owners.`,
+      );
+      await refresh();
+    } catch (error) {
+      setProblem(problemText(error));
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <div className="mt-4">
+        <button type="button" onClick={() => setOpen(true)} className="min-h-11 rounded border border-red-800 px-4 font-medium text-red-900">
+          Close the campaign…
+        </button>
+      </div>
+    );
+  }
+  return (
+    <section aria-labelledby={ids.heading} className="mt-4 max-w-lg rounded border border-red-300 bg-red-50 p-4">
+      <h2 id={ids.heading} className="font-semibold">
+        Close the campaign
+      </h2>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+        {openItems > 0 && (
+          <li>
+            {openItems} {openItems === 1 ? 'item is' : 'items are'} still open. {openItems === 1 ? 'It' : 'They'} will be marked “not reviewed”, not kept.
+          </li>
+        )}
+        <li>Each revoke becomes a remediation for the system’s owner, due in 14 days.</li>
+        <li>Nothing in the campaign can change afterwards.</li>
+      </ul>
+      <label htmlFor={ids.reason} className="mt-3 block font-medium">
+        Reason{openItems > 0 ? ' (needed while items are open)' : ' (optional)'}
+      </label>
+      <textarea
+        id={ids.reason}
+        value={reason}
+        maxLength={2000}
+        rows={2}
+        onChange={(e) => setReason(e.target.value)}
+        className="mt-1 block w-full rounded border border-slate-500 bg-white p-2"
+      />
+      {problem && (
+        <p role="alert" className="mt-2 text-red-800">
+          {problem}
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => void onClose()} className="min-h-11 rounded bg-red-800 px-4 font-medium text-white disabled:opacity-60">
+          Close now
+        </button>
+        <button type="button" onClick={() => setOpen(false)} className="min-h-11 px-3 text-blue-800 underline">
+          Keep it open
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Progress({ detail }: { detail: CampaignDetail }) {
+  if (detail.reviewers.length === 0 && detail.systems.length === 0) {
+    return null;
+  }
+  return (
+    <div className="mt-8 grid gap-6 md:grid-cols-2">
+      <section aria-labelledby="by-reviewer">
+        <h2 id="by-reviewer" className="text-lg font-semibold">
+          By reviewer
+        </h2>
+        <ul className="mt-2 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
+          {detail.reviewers.map((r) => (
+            <li key={r.userId} className="p-3">
+              <p className="break-all">
+                {r.email ?? 'Unknown user'}
+                {r.disabled && <span className="ml-2 rounded bg-red-200 px-2 text-sm">Disabled</span>}
+              </p>
+              <p className="text-sm text-slate-700">
+                {r.decided} decided, {r.open} open
+                {r.overdue > 0 && <span className="font-medium text-amber-900">, {r.overdue} overdue</span>}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section aria-labelledby="by-system">
+        <h2 id="by-system" className="text-lg font-semibold">
+          By system
+        </h2>
+        <ul className="mt-2 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
+          {detail.systems.map((s) => (
+            <li key={s.name} className="p-3">
+              <p className="break-words">{s.name}</p>
+              <p className="text-sm text-slate-700">
+                {s.decided} decided, {s.open} open
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
