@@ -84,7 +84,7 @@ SEED_PASSWORD='<12+ characters>' NODE_EXTRA_CA_CERTS=../.certs/localhost.crt \
 
 Open https://localhost:8443. The browser warns about the self-signed certificate once. The seed prints every account it made, and the admin's TOTP key to add to an authenticator app. All accounts use `SEED_PASSWORD`.
 
-Running the tests: [docs/TESTING.md](docs/TESTING.md). Running it somewhere real, with two AWS options and their prices: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+Running the tests: [docs/TESTING.md](docs/TESTING.md), and which test proves which requirement: [docs/TEST_REPORT.md](docs/TEST_REPORT.md). Running it somewhere real, with two AWS options and their prices: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). How it was built and what went wrong: [docs/CASE_STUDY.md](docs/CASE_STUDY.md).
 
 ## Project structure
 
@@ -97,7 +97,7 @@ web/src                   the React app
 web/seed                  the synthetic company and its loader
 web/e2e                   Playwright tests and screenshots
 deploy/, compose.yaml     Postgres roles and the local stack
-docs/                     requirements, architecture, threat model, testing, deployment
+docs/                     requirements, architecture, threat model, testing, test report, deployment, case study
 ```
 
 ## Results
