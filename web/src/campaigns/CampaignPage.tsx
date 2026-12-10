@@ -81,6 +81,11 @@ export function CampaignPage() {
           <span className="block text-sm text-slate-700">Each download is recorded in the audit log.</span>
         </p>
       )}
+      <p className="mt-4 text-sm">
+        <Link to={`/audit?targetType=campaign&targetId=${campaign.id}`} className="text-blue-800 underline">
+          Audit events for this campaign
+        </Link>
+      </p>
       <Progress detail={data} />
       {campaign.snapshotStatus === 'ready' && <CampaignItems detail={data} />}
     </>
