@@ -24,7 +24,7 @@ export function fakeApi(routes: Record<string, Handler | Reply>) {
       method,
       path,
       headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : (init?.body ?? undefined),
     };
     calls.push(call);
     const route = routes[`${method} ${path}`];

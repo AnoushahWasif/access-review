@@ -70,3 +70,15 @@ test('204 No Content resolves to nothing', async () => {
 
   await expect(api.post('/auth/logout')).resolves.toBeUndefined();
 });
+
+test('an upload is sent as the browser builds it, with the token and no JSON content type', async () => {
+  const { calls } = fakeApi({ 'GET /auth/csrf': csrf, 'POST /people/import': { status: 202, body: { jobId: 'j1' } } });
+  const form = new FormData();
+  form.append('file', new File(['employee_id\n'], 'people.csv', { type: 'text/csv' }));
+
+  await expect(api.upload('/people/import', form)).resolves.toEqual({ jobId: 'j1' });
+
+  expect(calls[1]?.headers['x-xsrf-token']).toBe('csrf-anonymous');
+  expect(calls[1]?.headers['content-type']).toBeUndefined();
+  expect(calls[1]?.body).toBe(form);
+});
