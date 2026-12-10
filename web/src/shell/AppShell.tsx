@@ -5,6 +5,7 @@ import { meKey, signOut, type CurrentUser } from '../auth/session';
 
 const links: { to: string; label: string; roles: CurrentUser['role'][] }[] = [
   { to: '/reviews', label: 'My reviews', roles: ['admin', 'auditor', 'member'] },
+  { to: '/campaigns', label: 'Campaigns', roles: ['admin', 'auditor'] },
   { to: '/systems', label: 'Systems', roles: ['admin', 'auditor'] },
   { to: '/people', label: 'People', roles: ['admin', 'auditor'] },
 ];
