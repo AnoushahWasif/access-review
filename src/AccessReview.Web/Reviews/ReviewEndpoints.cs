@@ -24,8 +24,8 @@ internal static class ReviewEndpoints
     {
         var reviews = app.MapGroup("/api/v1/reviews/items");
         reviews.MapGet("", ListAsync).RequireAuthorization(Policies.SignedIn);
-        reviews.MapPut("/{id:guid}/decision", DecideAsync).RequireAuthorization(Policies.SignedIn);
-        reviews.MapPost("/bulk-keep", BulkKeepAsync).RequireAuthorization(Policies.SignedIn);
+        reviews.MapPut("/{id:guid}/decision", DecideAsync).RequireAuthorization(Policies.Reviewer);
+        reviews.MapPost("/bulk-keep", BulkKeepAsync).RequireAuthorization(Policies.Reviewer);
         return reviews;
     }
 
