@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { CampaignPage } from './campaigns/CampaignPage';
+import { CampaignsPage } from './campaigns/CampaignsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
 import { PeoplePage } from './people/PeoplePage';
@@ -20,6 +22,8 @@ export function AppRoutes() {
         <Route element={<RequireRole roles={['admin', 'auditor']} />}>
           <Route path="/systems" element={<SystemsPage />} />
           <Route path="/systems/:id" element={<SystemPage />} />
+          <Route path="/campaigns" element={<CampaignsPage />} />
+          <Route path="/campaigns/:id" element={<CampaignPage />} />
           <Route path="/people" element={<PeoplePage />} />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
