@@ -193,7 +193,7 @@ test('the key is grouped in fours', () => {
   expect(groupedSecret('ABCD')).toBe('ABCD');
 });
 
-test('opening a link again in the same tab checks it again', async () => {
+async function acceptThenReopen(reopen: (ui: ReturnType<typeof renderApp>) => Promise<void>) {
   let accepted = false;
   const api = fakeApi({
     'GET /auth/csrf': csrf,
@@ -206,17 +206,28 @@ test('opening a link again in the same tab checks it again', async () => {
       return { status: 201, body: { status: 'account_created' } };
     },
   });
-  const { user } = renderApp('/accept#token=tok-123');
-
-  await choosePassword(user);
-  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  const ui = renderApp('/accept#token=tok-123');
+  await choosePassword(ui.user);
+  await ui.user.click(screen.getByRole('button', { name: 'Create account' }));
   await screen.findByText('Your account is ready.');
-  // What the browser does when the link is opened again: a fragment change and a hashchange event, no reload.
-  await act(async () => {
-    window.location.hash = '#token=tok-123';
-    await new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
-  });
+
+  await reopen(ui);
 
   expect(await screen.findByRole('alert')).toHaveTextContent('This link can’t be used');
   expect(api.calls.filter((c) => c.path === '/invitations/preview')).toHaveLength(2);
+  expect(ui.location()).toBe('/accept');
+}
+
+// Opening a link again in the same tab changes only the fragment and doesn't reload the page.
+test('a link opened again in the same tab is checked again, when the router sees it', async () => {
+  await acceptThenReopen((ui) => ui.navigateTo('/accept#token=tok-123'));
+});
+
+test('a link opened again in the same tab is checked again, when only the browser sees it', async () => {
+  await acceptThenReopen(() =>
+    act(async () => {
+      window.location.hash = '#token=tok-123';
+      await new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
+    }),
+  );
 });
