@@ -88,29 +88,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build images
-        run: docker compose build
-        env:
-          # Only to satisfy compose.yaml's required variables; build doesn't use them.
-          POSTGRES_PASSWORD: unused
-          MIGRATOR_DB_PASSWORD: unused
-          APP_DB_PASSWORD: unused
-      # Fixable HIGH or CRITICAL findings fail the build; ones with no fix yet are reported, not failed.
-      - name: Trivy
+      # Random passwords for this run only; every compose command below reads them, the cleanup steps too.
+      - name: Write .env
         run: |
-          for image in access-review-web:local access-review-worker:local; do
-            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" \
-              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-              image --no-progress --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$image"
-          done
-      - name: Start the stack
-        run: |
-          scripts/dev-cert.sh
           {
             echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
             echo "MIGRATOR_DB_PASSWORD=$(openssl rand -hex 24)"
             echo "APP_DB_PASSWORD=$(openssl rand -hex 24)"
           } > .env
+      - name: Build images
+        run: docker compose build
+      # Fixable HIGH or CRITICAL findings fail the build; ones with no fix yet are reported, not failed.
+      # Accepted findings live in .trivyignore, each with an expiry date.
+      - name: Trivy
+        run: |
+          for image in access-review-web:local access-review-worker:local; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$HOME/.cache/trivy:/root/.cache/trivy" \
+              -v "$PWD/.trivyignore:/trivyignore:ro" \
+              aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+              image --no-progress --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile /trivyignore \
+              --exit-code 1 "$image"
+          done
+      - name: Start the stack
+        run: |
+          scripts/dev-cert.sh
           docker compose up -d
       - name: Smoke test
         run: |
