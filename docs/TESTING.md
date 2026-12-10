@@ -99,14 +99,14 @@ CI uploads test results (TRX and the Playwright HTML report) as artifacts on eve
 
 ## Results
 
-From CI on `main` at `33f944b` (10 Dec 2026), the merge of day 15's end-to-end tests:
+From CI on 11 Dec 2026, the run for #170 (the users page and the invitation journey):
 
 | Suite | Result |
 |-------|--------|
-| .NET (unit and integration, real PostgreSQL 18) | 511 passed, 0 failed |
-| Vitest (components, API client, seed generator and loader) | 128 passed |
-| Playwright, Chromium | 22 passed in 1.5 minutes: the setup sign-ins (including an admin with TOTP), the reviewer journey, admin and auditor views, 375 px with the keyboard alone |
-| axe (WCAG 2.0/2.1 A and AA) | No serious or critical findings on the 10 pages checked: sign-in, my reviews, not found, systems, a system, people, campaigns (as admin and as auditor), a campaign, the audit log. Moderate and minor findings aren't gated or reported |
+| .NET (unit and integration, real PostgreSQL 18) | 513 passed, 0 failed |
+| Vitest (components, API client, seed generator and loader) | 149 passed |
+| Playwright, Chromium | 24 passed, plus 6 screenshot captures, in 1.6 minutes: the setup sign-ins (including an admin with TOTP), the reviewer journey, admin and auditor views, 375 px with the keyboard alone, and invite → accept with TOTP → sign in |
+| axe (WCAG 2.0/2.1 A and AA) | No serious or critical findings on the 12 pages checked: sign-in, my reviews, not found, systems, a system, people, campaigns (as admin and as auditor), a campaign, the audit log, users, and the accept page with its QR code. Moderate and minor findings aren't gated or reported |
 | Trivy | 0 fixable HIGH or CRITICAL in either image, with one libc6 finding accepted until 24 Dec 2026 (`.trivyignore`) |
 
 The seed used in those runs (120 people) loaded through the API with these results:

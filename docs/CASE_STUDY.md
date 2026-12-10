@@ -39,9 +39,9 @@ I wanted a tool that makes the honest path the easy one. It should check its own
 
 ## Results
 
-From CI on `main`, 10 Dec 2026:
-- 511 .NET tests against a real PostgreSQL, 128 Vitest tests, and 22 Playwright tests.
-- axe: no serious or critical accessibility findings on 10 pages.
+From CI, 11 Dec 2026:
+- 513 .NET tests against a real PostgreSQL, 149 Vitest tests, and 24 Playwright tests.
+- axe: no serious or critical accessibility findings on 12 pages.
 - Trivy: no fixable HIGH or CRITICAL findings, apart from the one accepted until 24 Dec.
 - Docker: both images are chiseled and run as non-root.
 

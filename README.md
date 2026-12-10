@@ -104,10 +104,10 @@ docs/                     requirements, architecture, threat model, testing, tes
 
 ## Results
 
-From CI on `main`, 10 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#results)):
+From CI, 11 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#results)):
 
-- **511 .NET tests pass**, against a real PostgreSQL. They include an access matrix that sends every endpoint every kind of caller (anonymous, admin, auditor, the assigned reviewer, another reviewer, the person whose access it is, a disabled user) and checks the status code. Another test fails the build if a new endpoint has no access rule.
-- **128 Vitest tests and 22 Playwright tests pass.** axe found no serious or critical accessibility problems on the 10 pages it checks.
+- **513 .NET tests pass**, against a real PostgreSQL. They include an access matrix that sends every endpoint every kind of caller (anonymous, admin, auditor, the assigned reviewer, another reviewer, the person whose access it is, a disabled user) and checks the status code. Another test fails the build if a new endpoint has no access rule.
+- **149 Vitest tests and 24 Playwright tests pass.** axe found no serious or critical accessibility problems on the 12 pages it checks.
 - **Trivy:** no fixable HIGH or CRITICAL vulnerabilities in either image, except one libc6 finding in Microsoft's base image, accepted until 24 Dec 2026 while a rebuild is pending.
 - **Seed:** the synthetic company (120 people, 317 grants across 5 systems) loads through the public API in about a minute. Most of that is waiting out the sign-in rate limit.
 
