@@ -34,7 +34,7 @@ export function CampaignsPage() {
                 {c.name}
               </Link>
               <span className="rounded bg-slate-200 px-2 text-sm">{statusLabel[c.status]}</span>
-              <span className="text-sm text-slate-700">due {c.dueOn}</span>
+              <span className="text-sm whitespace-nowrap text-slate-700">due {c.dueOn}</span>
               <span className="text-sm text-slate-700 sm:ml-auto">{progressText(c)}</span>
             </li>
           ))}

@@ -6,7 +6,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 
 export default tseslint.config(
-  { ignores: ['node_modules', '../src', 'playwright-report', 'test-results'] },
+  { ignores: ['node_modules', '../src', 'playwright-report', 'test-results', 'screenshots'] },
   js.configs.recommended,
   ...tseslint.configs.strict,
   react.configs.flat.recommended,

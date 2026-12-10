@@ -62,7 +62,7 @@ export function CampaignPage() {
       </p>
       <h1 className="mt-1 text-xl font-semibold break-words">{campaign.name}</h1>
       <p className="mt-1 text-sm text-slate-700">
-        <span className="rounded bg-slate-200 px-2 text-slate-900">{statusLabel[campaign.status]}</span> · due {campaign.dueOn} · {progressText(campaign)}
+        <span className="rounded bg-slate-200 px-2 text-slate-900">{statusLabel[campaign.status]}</span> · due <span className="whitespace-nowrap">{campaign.dueOn}</span> · {progressText(campaign)}
       </p>
       <Snapshot detail={data} />
       {canChange(me) && campaign.status === 'draft' && <Activate detail={data} />}
