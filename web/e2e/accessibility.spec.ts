@@ -36,6 +36,7 @@ test.describe('as an admin', () => {
     ['campaigns with the new-campaign form', () => '/campaigns', 'New campaign'],
     ['an active campaign', (s) => `/campaigns/${s.campaignId}`, 'Items'],
     ['the audit log', () => '/audit', 'Audit log'],
+    ['users with the invitation form', () => '/users', 'Invite someone'],
   ];
   for (const [name, path, heading] of pages) {
     test(name, async ({ page }) => {
