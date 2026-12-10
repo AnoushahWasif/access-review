@@ -192,3 +192,28 @@ test('the key is grouped in fours', () => {
   expect(groupedSecret('ABCDEF')).toBe('ABCD EF');
   expect(groupedSecret('ABCD')).toBe('ABCD');
 });
+
+test('opening a link again in the same tab checks it again', async () => {
+  let accepted = false;
+  const api = fakeApi({
+    'GET /auth/csrf': csrf,
+    'POST /invitations/preview': () =>
+      accepted
+        ? { status: 404, body: { title: 'This link can’t be used', detail: 'It may have expired or been used already.' } }
+        : { status: 200, body: memberPreview },
+    'POST /invitations/accept': () => {
+      accepted = true;
+      return { status: 201, body: { status: 'account_created' } };
+    },
+  });
+  const { user, navigateTo } = renderApp('/accept#token=tok-123');
+
+  await choosePassword(user);
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+  await screen.findByText('Your account is ready.');
+  // Same path, new fragment: the browser doesn't reload the page.
+  await navigateTo('/accept#token=tok-123');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This link can’t be used');
+  expect(api.calls.filter((c) => c.path === '/invitations/preview')).toHaveLength(2);
+});

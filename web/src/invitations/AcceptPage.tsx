@@ -16,18 +16,36 @@ const roleText = { admin: 'an Admin', auditor: 'an Auditor', member: 'a Member' 
 export function AcceptPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  // Read once, then dropped from the address bar so it isn't kept in history or bookmarks.
-  const [token] = useState(() => tokenFromHash(location.hash));
+  // Read from the fragment, then dropped from the address bar so it isn't kept in history or bookmarks.
+  // Tied to the navigation that brought it: opening a link again in this tab only changes the
+  // fragment, so the page doesn't reload, and the same token must still start a fresh check.
+  const [link, setLink] = useState(() => ({ token: tokenFromHash(location.hash), from: location.key }));
   useEffect(() => {
-    if (location.hash !== '') {
-      void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    if (location.hash === '') {
+      return;
     }
-  }, [location, navigate]);
+    if (location.key !== link.from) {
+      setLink({ token: tokenFromHash(location.hash), from: location.key });
+    }
+    void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+  }, [location, navigate, link.from]);
 
+  return (
+    <main id="main" className="mx-auto mt-16 max-w-md px-4 pb-16">
+      <h1 className="mb-6 text-2xl font-semibold">Set up your account</h1>
+      {link.token === null ? (
+        <p>This page needs the link from your invitation. Open the link you were sent, or ask an admin for a new one.</p>
+      ) : (
+        <AcceptFlow key={link.from} token={link.token} visit={link.from} />
+      )}
+    </main>
+  );
+}
+
+function AcceptFlow({ token, visit }: { token: string; visit: string }) {
   const preview = useQuery({
-    queryKey: ['invitation-preview', token],
-    queryFn: () => previewInvitation(token ?? ''),
-    enabled: token !== null,
+    queryKey: ['invitation-preview', token, visit],
+    queryFn: () => previewInvitation(token),
     // Every preview makes a new authenticator secret; refetching would swap the QR code mid-scan.
     staleTime: Infinity,
     gcTime: 0,
@@ -36,11 +54,8 @@ export function AcceptPage() {
   });
   const [done, setDone] = useState(false);
 
-  let body;
-  if (token === null) {
-    body = <p>This page needs the link from your invitation. Open the link you were sent, or ask an admin for a new one.</p>;
-  } else if (done) {
-    body = (
+  if (done) {
+    return (
       <div role="status">
         <p>Your account is ready.</p>
         <Link to="/sign-in" className="mt-4 inline-block font-medium text-blue-800 underline">
@@ -48,31 +63,25 @@ export function AcceptPage() {
         </Link>
       </div>
     );
-  } else if (preview.isPending) {
-    body = <p role="status">Checking your link…</p>;
-  } else if (preview.isError) {
-    body = (
+  }
+  if (preview.isPending) {
+    return <p role="status">Checking your link…</p>;
+  }
+  if (preview.isError) {
+    return (
       <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-900">
         {problemText(preview.error)}
       </p>
     );
-  } else {
-    body = (
-      <AcceptForm
-        token={token}
-        preview={preview.data}
-        onNewCode={() => void preview.refetch()}
-        refreshing={preview.isFetching}
-        onDone={() => setDone(true)}
-      />
-    );
   }
-
   return (
-    <main id="main" className="mx-auto mt-16 max-w-md px-4 pb-16">
-      <h1 className="mb-6 text-2xl font-semibold">Set up your account</h1>
-      {body}
-    </main>
+    <AcceptForm
+      token={token}
+      preview={preview.data}
+      onNewCode={() => void preview.refetch()}
+      refreshing={preview.isFetching}
+      onDone={() => setDone(true)}
+    />
   );
 }
 
