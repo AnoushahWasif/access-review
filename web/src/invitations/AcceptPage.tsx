@@ -18,20 +18,20 @@ export function AcceptPage() {
   const navigate = useNavigate();
   // Read from the fragment, then dropped from the address bar so it isn't kept in history or bookmarks.
   const [link, setLink] = useState(() => ({ token: tokenFromHash(location.hash), visit: 0 }));
-  // Opening a link again in this tab changes only the fragment, so the page doesn't reload. React
-  // Router may or may not see that change; each one starts a fresh check, even of the same token.
-  const seenKey = useRef(location.key);
+  // Opening a link again in this tab changes only the fragment, so the page doesn't reload, and React
+  // Router may or may not see it. Each one starts a fresh check, even of the same token. Location keys
+  // can't tell them apart (a fragment-only navigation reports the same "default" key), so compare
+  // with the fragment the page opened with, until that has been cleared from the address bar.
+  const openedWith = useRef<string | null>(location.hash);
   const takenFromEvent = useRef<string | null>(null);
   useEffect(() => {
     if (location.hash === '') {
+      openedWith.current = null;
       return;
     }
-    if (location.key !== seenKey.current) {
-      seenKey.current = location.key;
-      const token = tokenFromHash(location.hash);
-      if (token !== null && takenFromEvent.current !== location.hash) {
-        setLink((current) => ({ token, visit: current.visit + 1 }));
-      }
+    const token = tokenFromHash(location.hash);
+    if (token !== null && location.hash !== openedWith.current && location.hash !== takenFromEvent.current) {
+      setLink((current) => ({ token, visit: current.visit + 1 }));
     }
     takenFromEvent.current = null;
     void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
