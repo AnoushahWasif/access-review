@@ -39,9 +39,9 @@ I wanted a tool that makes the honest path the easy one. It should check its own
 
 ## Results
 
-From CI on `main`, 10 Dec 2026:
-- 511 .NET tests against a real PostgreSQL, 128 Vitest tests, and 22 Playwright tests.
-- axe: no serious or critical accessibility findings on 10 pages.
+From CI, 11 Dec 2026:
+- 513 .NET tests against a real PostgreSQL, 149 Vitest tests, and 24 Playwright tests.
+- axe: no serious or critical accessibility findings on 12 pages.
 - Trivy: no fixable HIGH or CRITICAL findings, apart from the one accepted until 24 Dec.
 - Docker: both images are chiseled and run as non-root.
 
@@ -49,7 +49,6 @@ The synthetic company (120 people, 317 grants across 5 systems) seeds through th
 
 ## What's next
 
-- **Pages:** an accept-invitation page and a users page ([#158](https://github.com/AnoushahWasif/access-review/issues/158)).
 - **Open decisions:** how much personal data the audit log may keep ([#52](https://github.com/AnoushahWasif/access-review/issues/52)), and whose email the evidence should show ([#113](https://github.com/AnoushahWasif/access-review/issues/113)).
 - **TOTP hardening:** encrypt the keys at rest, and refuse a reused code ([#29](https://github.com/AnoushahWasif/access-review/issues/29), [#31](https://github.com/AnoushahWasif/access-review/issues/31)).
 - **Performance:** measure it at 1,000 people.

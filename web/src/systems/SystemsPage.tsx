@@ -5,7 +5,8 @@ import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
 import { canChange } from '../shell/RequireRole';
-import { createSystem, fetchSystems, fetchUsers, kindLabel, systemsKey, type NewSystem } from './api';
+import { fetchUsers, usersKey } from '../users/api';
+import { createSystem, fetchSystems, kindLabel, systemsKey, type NewSystem } from './api';
 
 export function SystemsPage() {
   const { data: me } = useMe();
@@ -58,7 +59,7 @@ function AddSystemForm() {
   const [problem, setProblem] = useState<string | null>(null);
   const [badField, setBadField] = useState<'name' | 'installation' | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const { data: users } = useQuery({ queryKey: ['users'], queryFn: fetchUsers });
+  const { data: users } = useQuery({ queryKey: usersKey, queryFn: fetchUsers });
   const owners = (users ?? []).filter((u) => u.disabledAt === null && u.role !== 'auditor');
 
   const create = useMutation({

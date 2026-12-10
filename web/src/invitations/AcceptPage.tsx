@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ApiError } from '../api/client';
 import { problemText } from '../api/problem';
@@ -16,18 +16,55 @@ const roleText = { admin: 'an Admin', auditor: 'an Auditor', member: 'a Member' 
 export function AcceptPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  // Read once, then dropped from the address bar so it isn't kept in history or bookmarks.
-  const [token] = useState(() => tokenFromHash(location.hash));
+  // Read from the fragment, then dropped from the address bar so it isn't kept in history or bookmarks.
+  const [link, setLink] = useState(() => ({ token: tokenFromHash(location.hash), visit: 0 }));
+  // Opening a link again in this tab changes only the fragment, so the page doesn't reload, and React
+  // Router may or may not see it. Each one starts a fresh check, even of the same token. Location keys
+  // can't tell them apart (a fragment-only navigation reports the same "default" key), so compare
+  // with the fragment the page opened with, until that has been cleared from the address bar.
+  const openedWith = useRef<string | null>(location.hash);
+  const takenFromEvent = useRef<string | null>(null);
   useEffect(() => {
-    if (location.hash !== '') {
-      void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
+    if (location.hash === '') {
+      openedWith.current = null;
+      return;
     }
+    const token = tokenFromHash(location.hash);
+    if (token !== null && location.hash !== openedWith.current && location.hash !== takenFromEvent.current) {
+      setLink((current) => ({ token, visit: current.visit + 1 }));
+    }
+    takenFromEvent.current = null;
+    void navigate({ pathname: location.pathname, search: location.search }, { replace: true });
   }, [location, navigate]);
+  useEffect(() => {
+    function onHashChange() {
+      const token = tokenFromHash(window.location.hash);
+      if (token !== null) {
+        takenFromEvent.current = window.location.hash;
+        setLink((current) => ({ token, visit: current.visit + 1 }));
+        window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      }
+    }
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
 
+  return (
+    <main id="main" className="mx-auto mt-16 max-w-md px-4 pb-16">
+      <h1 className="mb-6 text-2xl font-semibold">Set up your account</h1>
+      {link.token === null ? (
+        <p>This page needs the link from your invitation. Open the link you were sent, or ask an admin for a new one.</p>
+      ) : (
+        <AcceptFlow key={link.visit} token={link.token} visit={link.visit} />
+      )}
+    </main>
+  );
+}
+
+function AcceptFlow({ token, visit }: { token: string; visit: number }) {
   const preview = useQuery({
-    queryKey: ['invitation-preview', token],
-    queryFn: () => previewInvitation(token ?? ''),
-    enabled: token !== null,
+    queryKey: ['invitation-preview', token, visit],
+    queryFn: () => previewInvitation(token),
     // Every preview makes a new authenticator secret; refetching would swap the QR code mid-scan.
     staleTime: Infinity,
     gcTime: 0,
@@ -36,11 +73,8 @@ export function AcceptPage() {
   });
   const [done, setDone] = useState(false);
 
-  let body;
-  if (token === null) {
-    body = <p>This page needs the link from your invitation. Open the link you were sent, or ask an admin for a new one.</p>;
-  } else if (done) {
-    body = (
+  if (done) {
+    return (
       <div role="status">
         <p>Your account is ready.</p>
         <Link to="/sign-in" className="mt-4 inline-block font-medium text-blue-800 underline">
@@ -48,31 +82,25 @@ export function AcceptPage() {
         </Link>
       </div>
     );
-  } else if (preview.isPending) {
-    body = <p role="status">Checking your link…</p>;
-  } else if (preview.isError) {
-    body = (
+  }
+  if (preview.isPending) {
+    return <p role="status">Checking your link…</p>;
+  }
+  if (preview.isError) {
+    return (
       <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-900">
         {problemText(preview.error)}
       </p>
     );
-  } else {
-    body = (
-      <AcceptForm
-        token={token}
-        preview={preview.data}
-        onNewCode={() => void preview.refetch()}
-        refreshing={preview.isFetching}
-        onDone={() => setDone(true)}
-      />
-    );
   }
-
   return (
-    <main id="main" className="mx-auto mt-16 max-w-md px-4 pb-16">
-      <h1 className="mb-6 text-2xl font-semibold">Set up your account</h1>
-      {body}
-    </main>
+    <AcceptForm
+      token={token}
+      preview={preview.data}
+      onNewCode={() => void preview.refetch()}
+      refreshing={preview.isFetching}
+      onDone={() => setDone(true)}
+    />
   );
 }
 

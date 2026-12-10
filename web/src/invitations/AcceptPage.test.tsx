@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { csrf, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { groupedSecret, tokenFromHash } from './api';
@@ -191,4 +191,43 @@ test('the key is grouped in fours', () => {
   expect(groupedSecret('JBSWY3DPEHPK3PXP')).toBe('JBSW Y3DP EHPK 3PXP');
   expect(groupedSecret('ABCDEF')).toBe('ABCD EF');
   expect(groupedSecret('ABCD')).toBe('ABCD');
+});
+
+async function acceptThenReopen(reopen: (ui: ReturnType<typeof renderApp>) => Promise<void>) {
+  let accepted = false;
+  const api = fakeApi({
+    'GET /auth/csrf': csrf,
+    'POST /invitations/preview': () =>
+      accepted
+        ? { status: 404, body: { title: 'This link can’t be used', detail: 'It may have expired or been used already.' } }
+        : { status: 200, body: memberPreview },
+    'POST /invitations/accept': () => {
+      accepted = true;
+      return { status: 201, body: { status: 'account_created' } };
+    },
+  });
+  const ui = renderApp('/accept#token=tok-123');
+  await choosePassword(ui.user);
+  await ui.user.click(screen.getByRole('button', { name: 'Create account' }));
+  await screen.findByText('Your account is ready.');
+
+  await reopen(ui);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('This link can’t be used');
+  expect(api.calls.filter((c) => c.path === '/invitations/preview')).toHaveLength(2);
+  expect(ui.location()).toBe('/accept');
+}
+
+// Opening a link again in the same tab changes only the fragment and doesn't reload the page.
+test('a link opened again in the same tab is checked again, when the router sees it', async () => {
+  await acceptThenReopen((ui) => ui.navigateTo('/accept#token=tok-123'));
+});
+
+test('a link opened again in the same tab is checked again, when only the browser sees it', async () => {
+  await acceptThenReopen(() =>
+    act(async () => {
+      window.location.hash = '#token=tok-123';
+      await new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
+    }),
+  );
 });

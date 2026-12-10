@@ -19,15 +19,6 @@ export interface SyncRun {
   error: string | null;
 }
 
-export interface User {
-  id: string;
-  email: string;
-  role: 'admin' | 'auditor' | 'member';
-  totpEnabled: boolean;
-  disabledAt: string | null;
-  createdAt: string;
-}
-
 export type NewSystem = { name: string; ownerUserId: string | null } & ({ kind: 'csv' } | { kind: 'github'; installationId: number });
 
 export const systemsKey = ['systems'] as const;
@@ -35,8 +26,6 @@ export const systemsKey = ['systems'] as const;
 export const fetchSystems = () => api.get<ConnectedSystem[]>('/systems');
 
 export const fetchSyncRuns = (systemId: string) => api.get<SyncRun[]>(`/systems/${systemId}/sync-runs`);
-
-export const fetchUsers = () => api.get<User[]>('/users');
 
 export const createSystem = (system: NewSystem) => api.post<ConnectedSystem>('/systems', system);
 
