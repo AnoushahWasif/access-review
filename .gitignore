@@ -32,3 +32,6 @@ src/AccessReview.Web/wwwroot/
 
 # Playwright: the seeded run's password, TOTP key and signed-in sessions. Never committed.
 web/e2e/.auth/
+
+# Screenshots from the Playwright run; the ones the README uses are copied to docs/images.
+web/screenshots/
