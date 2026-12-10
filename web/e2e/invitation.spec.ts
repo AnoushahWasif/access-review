@@ -34,7 +34,7 @@ test('an admin invites an admin, who sets up their account and signs in', async 
 
   // The link is single-use.
   await page.goto(link);
-  await expect(page.getByRole('alert')).toContainText('This link can’t be used');
+  await expect(page.getByRole('alert')).toContainText(/This link can.t be used/);
 
   await signIn(page, email, password, secret);
   await expect(page.getByRole('link', { name: 'Users' })).toBeVisible();
