@@ -1,0 +1,88 @@
+# Deployment
+
+How to run access-review somewhere other than a laptop. Nothing here is deployed yet. The AWS options below cost money, so they wait for an explicit go-ahead on a personal account with a budget alarm.
+
+## What the local stack already does
+
+`docker compose up` (see [TESTING.md](TESTING.md#layers) for the steps) runs:
+
+- postgres, with the migrator and app roles created from `.env` on first start
+- `migrate`, once, with only the migrator's connection string
+- `web` on `https://localhost:8443`, read-only, no capabilities, non-root
+- `worker`, the same
+
+A real deployment needs the same four pieces plus the things below.
+
+## What a real deployment adds
+
+| Need | Local stack | Production |
+|------|-------------|------------|
+| Certificate | Self-signed from `scripts/dev-cert.sh` | A real one for the host name. Kestrel serves it directly, mounted as PEM files (`Kestrel__Certificates__Default__Path` and `KeyPath`), renewed before expiry. A TLS proxy in front would need forwarded headers first ([#12](https://github.com/AnoushahWasif/access-review/issues/12)) |
+| `App__PublicUrl` | `https://localhost:8443/` | The public `https://` address. Every invitation link is built from it, never from the request's Host header |
+| Database passwords | `.env` | A secret store, for example SSM Parameter Store SecureString, read into the environment at start. Never in the image or the repository |
+| Migrations | `migrate` on every `up` | `migrate` once per release, before the new web and worker start. The app role can't change the schema, so a missed migration fails loudly instead of half-applying |
+| First admin | `bootstrap-admin` | The same, once: `docker compose run --rm web bootstrap-admin --email you@company`. The link is single-use and valid for 24 hours. Admins must set up an authenticator app |
+| GitHub App | Not configured | `GitHub__AppId` and a private key file mounted read-only for the worker (`GitHub__PrivateKeyPath`), readable only by the container's user ([#69](https://github.com/AnoushahWasif/access-review/issues/69) tracks a startup check for that) |
+| Backups | None | Daily, kept 30 days, restored at least once to prove they work. The audit chain must still verify after a restore (`GET /api/v1/audit-events/verify`) |
+| Logs | `docker compose logs` | Shipped off the host. The app logs no secrets (SR15), but logs still contain email addresses |
+| Health | `/health/live` | The same, for the load balancer or a monitor. It says the process is up, nothing about the database |
+
+## Option A: one small EC2 instance running Compose
+
+The same `compose.yaml`, on one Graviton instance, with Postgres in a container on the instance's disk.
+
+- **Instance:** t4g.small (2 vCPU, 2 GiB), Amazon Linux 2023 with Docker. The base images are multi-arch, so the images build natively for arm64 on the instance (`docker compose build`) or in CI with `docker buildx --platform linux/arm64`.
+- **Disk:** 20 GB gp3, encrypted, with daily snapshots through Data Lifecycle Manager.
+- **Network:**
+  - The security group allows 443 from the internet and nothing else.
+  - No SSH port: administration goes through SSM Session Manager.
+  - IMDSv2 is required.
+  - Port 443 is mapped to the container's 8443 in a Compose override.
+- **Backups:** `pg_dump` nightly to an S3 bucket with versioning and a 30-day lifecycle rule, on top of the disk snapshots.
+
+| Item | List price (us-east-1, on-demand) | Per month |
+|------|------------------------------------|-----------|
+| t4g.small | $0.0168 per hour | about $12.26 |
+| 20 GB gp3 | $0.08 per GB-month | $1.60 |
+| Public IPv4 address | $0.005 per hour | about $3.65 |
+| **Total** | | **about $17.50**, plus snapshots, S3 and data transfer (small at this size) |
+
+**Good for:** a demo or one small team. **Cost:** the database shares a machine with the app, an instance failure means restoring from backups, and patching the OS and Postgres is our job.
+
+## Option B: EC2 for the app, RDS for PostgreSQL
+
+The same instance runs `migrate`, `web` and `worker`. Postgres moves to RDS.
+
+- **Database:** RDS for PostgreSQL 18, db.t4g.micro, Single-AZ, 20 GB, encrypted, with automated backups and point-in-time restore (7 days or more).
+- **Roles:** the RDS master user runs the statements in `deploy/postgres/init-roles.sh` once, then is kept for emergencies only. The app and migrator roles get their own passwords from the secret store.
+- **Network:** RDS sits in private subnets. Its security group accepts 5432 only from the instance's security group, and it requires TLS from the app (`SSL Mode=VerifyFull` with the RDS CA bundle).
+
+| Item | List price (us-east-1, on-demand) | Per month |
+|------|------------------------------------|-----------|
+| Instance, 20 GB disk and public IPv4, as in option A | as above | about $17.50 |
+| db.t4g.micro, Single-AZ | about $0.016 per hour | about $11.68 |
+| 20 GB RDS storage | about $0.115 per GB-month (not confirmed, check the RDS page) | about $2.30 |
+| **Total** | | **about $31.50**, plus backup storage beyond the free allowance |
+
+**Good for:** keeping real review data. Backups, restores and minor-version patching are managed. **Cost:** about twice option A, and one more service to set up.
+
+## Not chosen for now
+
+- **ECS on Fargate or App Runner:** no servers to patch, but each needs a load balancer or its own pricing model on top. That only pays for itself with more than one instance, which this app doesn't need.
+- **Multi-AZ RDS:** doubles the database cost. Worth it only when a few hours of downtime during a restore isn't acceptable.
+
+## Before anything is created
+
+1. A personal AWS account (not a work one), with an AWS Budgets alarm at a low monthly amount and alerts by email.
+2. Her approval of the option and the monthly figure above.
+3. Free-tier eligibility checked for that account, since it changes these totals.
+4. Infrastructure written down (Terraform or CloudFormation) before it's created, so it can be reviewed and torn down in one step.
+
+## Sources
+
+Prices checked on 10 Dec 2026. AWS changes them, so check the AWS Pricing Calculator before deciding.
+
+- [EC2 on-demand pricing](https://aws.amazon.com/ec2/pricing/on-demand/). The t4g.small rate is from [Economize](https://www.economize.cloud/resources/aws/pricing/ec2/t4g.small/) and [Holori](https://calculator.holori.com/aws/ec2/t4g.small/us-east-1)
+- [EBS volume types](https://aws.amazon.com/ebs/volume-types), for the gp3 rate
+- [Public IPv4 address charge](https://aws.amazon.com/blogs/aws/new-aws-public-ipv4-address-charge-public-ip-insights)
+- [RDS for PostgreSQL pricing](https://aws.amazon.com/rds/postgresql/pricing). The db.t4g.micro rate is from [Sparecores](https://sparecores.com/database/aws/db.t4g.micro) and [Bytebase](https://www.bytebase.com/dbcost/rds/instance/db.t4g.micro/). The storage rate wasn't confirmed from a source.
