@@ -342,7 +342,7 @@ ETag: "a1b2c4"
   - The bases are chiseled Ubuntu images for ASP.NET and the .NET runtime, pinned by digest, with no shell and no package manager.
   - Both run as the non-root `app` user, with a read-only root filesystem, every capability dropped, and `no-new-privileges`.
 - **CI:** builds both images, scans them with Trivy (fixable HIGH or CRITICAL findings fail, decision 21), starts the stack, smoke-tests it, seeds it (decision 20) and runs the Playwright tests.
-- A hosted demo on AWS is optional and needs approval for the cost. Options with prices go in `docs/DEPLOYMENT.md` on the deployment day. Likely a single small EC2 instance running compose, or App Runner + RDS.
+- A hosted demo on AWS is optional and needs approval for the cost. [DEPLOYMENT.md](DEPLOYMENT.md) compares one EC2 instance running Compose (about $17.50 a month) with EC2 plus RDS (about $31.50), with sources. Nothing is deployed.
 
 ## Plan
 
