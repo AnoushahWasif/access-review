@@ -19,7 +19,7 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     // Same major version as production; pinned by digest so a re-pushed tag can't change it.
     private const string Image =
-        "postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42";
+        "postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328";
 
     // Every test starts its own app on its own database; headroom for the ones running at once.
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(Image)
