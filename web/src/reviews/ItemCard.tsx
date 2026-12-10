@@ -93,7 +93,7 @@ export function ItemCard({ item, cardRef, tabbable, selectable, selected, busy, 
         {item.overdue && <span className="rounded bg-amber-200 px-2 text-sm">Overdue</span>}
       </div>
       <p className="text-sm text-slate-700">
-        {item.campaignName}, due {item.dueOn}
+        {item.campaignName}, due <span className="whitespace-nowrap">{item.dueOn}</span>
         {item.entitlementName !== item.entitlement && <> · key {item.entitlement}</>}
       </p>
       {item.hints.length > 0 && (
