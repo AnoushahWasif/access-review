@@ -30,9 +30,12 @@ COPY --from=build /out/web ./
 COPY --from=spa /repo/src/AccessReview.Web/wwwroot ./wwwroot
 ENV ASPNETCORE_URLS=https://+:8443
 EXPOSE 8443
+# The chiseled images already default to this user; saying so keeps it true if the base changes.
+USER app
 ENTRYPOINT ["dotnet", "AccessReview.Web.dll"]
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled@sha256:d48976a2bf145ee021de64e30f7db1a5d5a066f696382b0d35bf79f57e3b8485 AS worker
 WORKDIR /app
 COPY --from=build /out/worker ./
+USER app
 ENTRYPOINT ["dotnet", "AccessReview.Worker.dll"]
