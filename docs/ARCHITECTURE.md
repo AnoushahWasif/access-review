@@ -278,6 +278,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /people/import` | Admin | multipart `people.csv` (≤ 5 MB, ≤ 50,000 rows) → 202 + job id |
 | `GET /people` | Admin, Auditor | Paged, with filters |
 | `GET /systems` · `POST /systems` | Admin (read: Auditor too) | |
+| `PATCH /systems/{id}` | Admin | `{ "ownerUserId": id \| null }`. The owner must be active and not an Auditor. Open remediations keep their owner; later closes use the new one. Audited as `system.owner_changed` |
 | `POST /systems/{id}/sync` | Admin | GitHub systems → 202 + job id. 409 if a sync is already running |
 | `POST /systems/{id}/import` | Admin | CSV systems, same limits as people → 202 |
 | `GET /systems/{id}/sync-runs` | Admin, Auditor | |

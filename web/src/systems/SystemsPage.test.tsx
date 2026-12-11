@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { fakeApi, me, type Call } from '../test/fakeApi';
+import { csrf, fakeApi, me, type Call } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import type { ConnectedSystem, SyncRun } from './api';
 
@@ -161,6 +161,7 @@ test('a system page lists its sync runs with their counts and errors', async () 
   expect(runs[1]).toHaveTextContent('Failed');
   expect(runs[1]).toHaveTextContent('Row 4: unknown column "role"');
   expect(screen.queryByRole('button', { name: 'Sync from GitHub now' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Change owner' })).not.toBeInTheDocument();
 });
 
 test('an unknown system id says so', async () => {
@@ -176,6 +177,7 @@ test('an admin syncs a GitHub system and the page follows the job until it’s d
   const api = fakeApi({
     'GET /auth/me': me({ role: 'admin' }),
     'GET /systems': { status: 200, body: [github] },
+    'GET /users': users,
     'GET /systems/s2/sync-runs': () => ({ status: 200, body: runs }),
     'POST /systems/s2/sync': { status: 202, body: { jobId: 'j1' } },
     'GET /jobs/j1': () => {
@@ -203,6 +205,7 @@ test('a sync already running is reported, not queued twice', async () => {
   fakeApi({
     'GET /auth/me': me({ role: 'admin' }),
     'GET /systems': { status: 200, body: [github] },
+    'GET /users': users,
     'GET /systems/s2/sync-runs': { status: 200, body: [] },
     'POST /systems/s2/sync': { status: 409, body: { title: 'A sync of this system is already queued or running' } },
   });
@@ -217,6 +220,7 @@ test('a failed job shows its error', async () => {
   fakeApi({
     'GET /auth/me': me({ role: 'admin' }),
     'GET /systems': { status: 200, body: [github] },
+    'GET /users': users,
     'GET /systems/s2/sync-runs': { status: 200, body: [] },
     'POST /systems/s2/sync': { status: 202, body: { jobId: 'j1' } },
     'GET /jobs/j1': { status: 200, body: { id: 'j1', status: 'failed', lastError: 'GitHub said 401: the App key is wrong' } },
@@ -226,4 +230,57 @@ test('a failed job shows its error', async () => {
   await user.click(await screen.findByRole('button', { name: 'Sync from GitHub now' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('The sync failed: GitHub said 401: the App key is wrong');
+});
+
+test('an admin moves a system off an owner who can’t own it any more', async () => {
+  let system: ConnectedSystem = { ...aws, ownerUserId: 'u4' };
+  const api = fakeApi({
+    'GET /auth/me': me({ role: 'admin' }),
+    'GET /auth/csrf': csrf,
+    'GET /systems': () => ({ status: 200, body: [system] }),
+    'GET /systems/s1/sync-runs': { status: 200, body: [] },
+    'GET /users': users,
+    'PATCH /systems/s1': (call) => {
+      system = { ...system, ...(call.body as Partial<ConnectedSystem>) };
+      return { status: 200, body: system };
+    },
+  });
+  const { user } = renderApp('/systems/s1');
+
+  const owner = await screen.findByRole('combobox', { name: 'Owner' });
+  await waitFor(() => expect(owner).toHaveValue('u4'));
+  expect(within(owner).getByRole('option', { name: 'audit@example.test (Auditor, can’t own)' })).toBeInTheDocument();
+  expect(within(owner).queryByRole('option', { name: /gone@example.test/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Change owner' })).toBeDisabled();
+
+  await user.selectOptions(owner, 'owner@example.test');
+  await user.click(screen.getByRole('button', { name: 'Change owner' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Owner changed.');
+  const patch = api.calls.find((c: Call) => c.method === 'PATCH');
+  expect(patch?.body).toEqual({ ownerUserId: 'u2' });
+  expect(patch?.headers['x-xsrf-token']).toBe('csrf-signed-in');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Change owner' })).toBeDisabled());
+  expect(within(owner).queryByRole('option', { name: /audit@example.test/ })).not.toBeInTheDocument();
+});
+
+test('choosing no owner sends null, and a refusal is shown in words', async () => {
+  const api = fakeApi({
+    'GET /auth/me': me({ role: 'admin' }),
+    'GET /auth/csrf': csrf,
+    'GET /systems': { status: 200, body: [{ ...aws, ownerUserId: 'u2' }] },
+    'GET /systems/s1/sync-runs': { status: 200, body: [] },
+    'GET /users': users,
+    'PATCH /systems/s1': { status: 400, body: { title: 'One or more validation errors occurred.', errors: { ownerUserId: ['The owner must be an active user who isn’t an Auditor.'] } } },
+  });
+  const { user } = renderApp('/systems/s1');
+
+  const owner = await screen.findByRole('combobox', { name: 'Owner' });
+  await waitFor(() => expect(owner).toHaveValue('u2'));
+  await user.selectOptions(owner, 'No owner');
+  await user.click(screen.getByRole('button', { name: 'Change owner' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The owner must be an active user who isn’t an Auditor.');
+  expect(api.calls.find((c: Call) => c.method === 'PATCH')?.body).toEqual({ ownerUserId: null });
+  expect(screen.queryByText('Owner changed.')).not.toBeInTheDocument();
 });

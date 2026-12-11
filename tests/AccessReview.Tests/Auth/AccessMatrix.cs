@@ -32,6 +32,7 @@ internal static class AccessMatrix
         new("GET /api/v1/jobs/{id:guid}",            Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/jobs/{Guid.Empty}"),
         new("POST /api/v1/systems",                  Policies.Admin,            401, 403, 403, 400),
         new("GET /api/v1/systems",                   Policies.AdminOrAuditor,   401, 403, 200, 200),
+        new("PATCH /api/v1/systems/{id:guid}",       Policies.Admin,            401, 403, 403, 400, Url: $"/api/v1/systems/{Guid.Empty}"),
         new("POST /api/v1/systems/{id:guid}/import", Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/systems/{Guid.Empty}/import"),
         new("GET /api/v1/accounts",                  Policies.Admin,            401, 403, 403, 200),
         new("PUT /api/v1/accounts/{id:guid}/person", Policies.Admin,            401, 403, 403, 404, Url: $"/api/v1/accounts/{Guid.Empty}/person"),

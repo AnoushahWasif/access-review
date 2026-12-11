@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
@@ -7,7 +7,8 @@ import { countsText, formatTime } from '../format';
 import { CsvImport } from '../imports/CsvImport';
 import { isFinished, useJob } from '../jobs/api';
 import { canChange } from '../shell/RequireRole';
-import { fetchSyncRuns, fetchSystems, kindLabel, startSync, systemsKey, type ConnectedSystem } from './api';
+import { fetchUsers, usersKey } from '../users/api';
+import { changeOwner, fetchSyncRuns, fetchSystems, kindLabel, startSync, systemsKey, type ConnectedSystem } from './api';
 
 export function SystemPage() {
   const { id = '' } = useParams();
@@ -47,6 +48,7 @@ export function SystemPage() {
       <p className="mt-1 text-sm text-slate-700">
         {kindLabel[system.kind]} · added {formatTime(system.createdAt)}
       </p>
+      {canChange(me) && <OwnerForm system={system} />}
       {system.kind === 'github' && canChange(me) && <SyncNow system={system} />}
       {system.kind === 'csv' && canChange(me) && (
         <CsvImport
@@ -61,6 +63,77 @@ export function SystemPage() {
       )}
       <SyncRuns systemId={system.id} />
     </>
+  );
+}
+
+function OwnerForm({ system }: { system: ConnectedSystem }) {
+  const queryClient = useQueryClient();
+  const ids = { owner: useId(), hint: useId() };
+  const [owner, setOwner] = useState(system.ownerUserId ?? '');
+  const [done, setDone] = useState(false);
+  const { data: users } = useQuery({ queryKey: usersKey, queryFn: fetchUsers });
+  const current = users?.find((u) => u.id === system.ownerUserId);
+  // An owner set before they became an Auditor or were disabled still shows, so it's clear why to change it.
+  const choices = (users ?? []).filter((u) => (u.disabledAt === null && u.role !== 'auditor') || u.id === current?.id);
+
+  const save = useMutation({
+    mutationFn: () => changeOwner(system.id, owner || null),
+    onMutate: () => setDone(false),
+    onSuccess: async () => {
+      setDone(true);
+      await queryClient.invalidateQueries({ queryKey: systemsKey });
+    },
+  });
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate();
+  }
+
+  return (
+    <form onSubmit={onSubmit} aria-label="Owner" className="mt-4 flex flex-wrap items-end gap-2">
+      <div>
+        <label htmlFor={ids.owner} className="block font-medium">
+          Owner
+        </label>
+        <select
+          id={ids.owner}
+          value={owner}
+          onChange={(e) => {
+            setOwner(e.target.value);
+            setDone(false);
+          }}
+          aria-describedby={ids.hint}
+          className="mt-1 block min-h-11 rounded border border-slate-500 p-2"
+        >
+          <option value="">No owner</option>
+          {choices.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.email}
+              {u.disabledAt !== null ? ' (disabled, can’t own)' : u.role === 'auditor' ? ' (Auditor, can’t own)' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <button
+        type="submit"
+        disabled={save.isPending || owner === (system.ownerUserId ?? '')}
+        className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
+      >
+        Change owner
+      </button>
+      <p id={ids.hint} className="w-full text-sm text-slate-700">
+        The owner removes revoked access after a campaign closes. Remediations already open keep their owner.
+      </p>
+      <div aria-live="polite" className="w-full">
+        {done && <p role="status">Owner changed.</p>}
+        {save.isError && (
+          <p role="alert" className="text-red-800">
+            {problemText(save.error)}
+          </p>
+        )}
+      </div>
+    </form>
   );
 }
 
