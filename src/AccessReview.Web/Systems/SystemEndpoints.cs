@@ -22,6 +22,7 @@ internal static class SystemEndpoints
         var systems = app.MapGroup("/api/v1/systems");
         systems.MapPost("", CreateAsync).RequireAuthorization(Policies.Admin);
         systems.MapGet("", ListAsync).RequireAuthorization(Policies.AdminOrAuditor);
+        systems.MapPatch("/{id:guid}", ChangeOwnerAsync).RequireAuthorization(Policies.Admin);
         systems.MapPost("/{id:guid}/import", ImportAsync)
             .RequireAuthorization(Policies.Admin)
             .RequireRateLimiting(AuthSetup.JobRateLimit);
@@ -83,6 +84,57 @@ internal static class SystemEndpoints
             new { system.Name, system.Kind }, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return Results.Created($"/api/v1/systems/{system.Id}", View(system, null));
+    }
+
+    /// <summary>
+    /// Changes the owner, or clears it with null. Open remediations keep the owner they were
+    /// given; only those made by later closes follow the change.
+    /// </summary>
+    private static async Task<IResult> ChangeOwnerAsync(
+        Guid id, ChangeSystemRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
+        AuditLog audit, CancellationToken cancellationToken)
+    {
+        // A missing field is Undefined, not Null, so an empty body can't clear the owner.
+        var field = request.OwnerUserId;
+        var parsed = Guid.Empty;
+        if (field.ValueKind != JsonValueKind.Null && !(field.ValueKind == JsonValueKind.String && field.TryGetGuid(out parsed)))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["ownerUserId"] = ["Send ownerUserId: a user's id, or null for no owner."],
+            });
+        }
+        Guid? owner = field.ValueKind == JsonValueKind.Null ? null : parsed;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var system = await db.Systems.SingleOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (system is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such system");
+        }
+        if (owner is { } ownerId
+            && !await db.Users.AnyAsync(u => u.Id == ownerId && u.DisabledAt == null && u.Role != Roles.Auditor, cancellationToken))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["ownerUserId"] = ["The owner must be an active user who isn't an Auditor."],
+            });
+        }
+        var lastSync = await db.SyncRuns.Where(r => r.SystemId == id && r.Status == SyncRun.Succeeded)
+            .MaxAsync(r => r.FinishedAt, cancellationToken);
+        if (system.OwnerUserId == owner)
+        {
+            return Results.Ok(View(system, lastSync));
+        }
+
+        var from = system.OwnerUserId;
+        system.OwnerUserId = owner;
+        await db.SaveChangesAsync(cancellationToken);
+        // Last before commit: the audit lock is held from here until the commit.
+        await audit.WriteAsync(Guid.Parse(users.GetUserId(principal)!), "system.owner_changed", "system", system.Id,
+            new { From = from, To = owner }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(View(system, lastSync));
     }
 
     private static async Task<IResult> ListAsync(AppDbContext db, CancellationToken cancellationToken)
@@ -175,5 +227,7 @@ internal sealed record SyncRunView(
     Guid Id, string Source, string Status, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt, JsonElement Counts, string? Error);
 
 internal sealed record CreateSystemRequest(string? Name, string? Kind, Guid? OwnerUserId, long? InstallationId = null);
+
+internal sealed record ChangeSystemRequest(JsonElement OwnerUserId);
 
 internal sealed record SystemView(Guid Id, string Name, string Kind, Guid? OwnerUserId, DateTimeOffset CreatedAt, DateTimeOffset? LastSyncAt);
