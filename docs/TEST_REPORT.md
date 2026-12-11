@@ -2,7 +2,7 @@
 
 Which tests prove each acceptance check in [TESTING.md](TESTING.md#acceptance-checks), and what isn't covered yet. Test names are the method names, so `dotnet test --filter Name~<name>` runs one.
 
-Counts are from CI, 11 Dec 2026: 513 .NET test cases (366 test methods; 45 of them are theories that run several cases each), 149 Vitest tests, and 24 Playwright tests plus 6 screenshot captures. Every CI run uploads the .NET results as TRX (`test-results`), the Playwright HTML report (`playwright-report`) and the screenshots, as artifacts of the run.
+Counts are from CI, 11 Dec 2026: 516 .NET test cases (369 test methods; 45 of them are theories that run several cases each), 151 Vitest tests, and 24 Playwright tests plus 6 screenshot captures. Every CI run uploads the .NET results as TRX (`test-results`), the Playwright HTML report (`playwright-report`) and the screenshots, as artifacts of the run.
 
 ## Acceptance checks
 
@@ -16,6 +16,7 @@ Counts are from CI, 11 Dec 2026: 513 .NET test cases (366 test methods; 45 of th
 | **S4, SR13:** GitHub sync from recorded responses | `GitHubSyncJobTests`: `ARenameKeepsTheAccountAndALeftTeamIsMarkedRemoved`, `AFetchThatFailsOnItsLastPageChangesNoGrantsAndRecordsWhy`. `GitHubOrganisationTests.AFailureOnAnyPageFailsTheWholeFetch` |
 | **C1:** one item per grant, nobody reviews their own access, stale systems are named | `CampaignSnapshotJobTests`: `EveryActiveGrantBecomesOneItem`, `ReviewersFollowTheRule`, `AuditorsAreNeverReviewers`, `ASystemWithoutARecentSuccessfulSyncIsNamed`. `SchemaTests.NobodyIsAssignedTheirOwnAccess` (database constraint). `CampaignEndpointTests.AStaleSystemIsNamedAndNothingIsCreated`. 10 `ReviewerRuleTests` |
 | **C2, SR6:** who may do what | `AccessMatrixTests.EveryEndpointGivesEveryCallerTheExpectedStatus` (every endpoint × 7 callers). `EndpointInventoryTests.EveryEndpointHasOneMatchingLineInTheAccessMatrix`. `DecisionTests`: `AReviewerSeesOnlyTheirOwnItems`, `AnAuditorCantDecideItemsTheyStillHold`. `BulkKeepTests.OneFlaggedItemFailsTheWholeRequestAndIsNamed`. In a browser: `reviewer.spec.ts` "a reviewer sees only the people on their own team" |
+| **System owners:** changed by an Admin, never to an Auditor, and open remediations keep theirs | `SystemEndpointTests`: `ChangingAndClearingTheOwnerAreAuditedWithFromAndTo`, `ABadOwnerChangeIsRefusedAndChangesNothing`, `AnOwnerMustBeAnActiveUserWhoIsntAnAuditor`. `CloseTests.RemediationsGoToTheOwnerAtCloseAndKeepThemAfterAChange` |
 | **SR12:** two decisions with the same `If-Match` | `DecisionTests`: `ASecondTabWithTheSameETagGets409AndTheCurrentDecision`, `TwoDecisionsAtTheSameMomentLetExactlyOneThrough`, `WithoutAUsableIfMatchIs428` |
 | **C5, SR10:** closing | `CloseTests`: `ADecidedCampaignClosesWithOneRemediationPerRevoke`, `TwoClosesAtTheSameMomentMakeOneSetOfRemediations`, `OpenItemsNeedAReasonAndAreRecordedAsNotReviewed`, `AClosedCampaignIsFrozenForTheAppAndTheDatabase`. `SchemaTests.ClosedCampaignItemsCannotChange` (raw `UPDATE`) |
 | **R2:** remediations are verified by the next sync | `VerificationTests.MarkedDoneButStillThereReopensThenVerifiesOnceItIsGone` (CSV) and 7 more. `GitHubSyncJobTests.AFetchThatStillHasTheGrantReopensItsRemediation` (GitHub). `SchemaTests.AVerifiedRemediationIsFinal` |
