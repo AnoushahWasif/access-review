@@ -2,7 +2,7 @@
 
 Which tests prove each acceptance check in [TESTING.md](TESTING.md#acceptance-checks), and what isn't covered yet. Test names are the method names, so `dotnet test --filter Name~<name>` runs one.
 
-Counts are from CI, 11 Dec 2026: 517 .NET test cases (370 test methods; 45 of them are theories that run several cases each), 152 Vitest tests, and 24 Playwright tests plus 6 screenshot captures. Every CI run uploads the .NET results as TRX (`test-results`), the Playwright HTML report (`playwright-report`) and the screenshots, as artifacts of the run.
+Counts are from CI, 11 Dec 2026: 518 .NET test cases (371 test methods; 45 of them are theories that run several cases each), 153 Vitest tests, and 24 Playwright tests plus 6 screenshot captures. Every CI run uploads the .NET results as TRX (`test-results`), the Playwright HTML report (`playwright-report`) and the screenshots, as artifacts of the run.
 
 ## Acceptance checks
 
