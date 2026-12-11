@@ -200,6 +200,8 @@ test('auditors start on Campaigns, members on My reviews', async () => {
 
 test('helpers: unknown actions pass through, data of any shape becomes lines', () => {
   expect(actionText('campaign.evidence_exported')).toBe('Evidence downloaded');
+  expect(actionText('user.disabled')).toBe('User disabled');
+  expect(actionText('system.owner_changed')).toBe('System owner changed');
   expect(actionText('brand.new')).toBe('brand.new');
   expect(dataLines({ systems: 2, ids: ['a'], note: 'x' })).toEqual(['systems: 2', 'ids: ["a"]', 'note: x']);
   expect(dataLines(null)).toEqual([]);

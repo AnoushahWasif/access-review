@@ -68,9 +68,12 @@ const actionWords: Record<string, string> = {
   'remediation.verified': 'Remediation verified by sync',
   'remediation.reopened': 'Remediation reopened: access still there',
   'system.created': 'System added',
+  'system.owner_changed': 'System owner changed',
   'system.synced': 'System synced',
   'people.imported': 'People imported',
-  'user.role_changed': 'User changed',
+  'user.role_changed': 'Role changed',
+  'user.disabled': 'User disabled',
+  'user.enabled': 'User enabled',
   'invitation.created': 'Invitation sent',
   'invitation.accepted': 'Invitation accepted',
 };
