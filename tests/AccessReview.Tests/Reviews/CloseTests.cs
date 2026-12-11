@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using AccessReview.Core.Campaigns;
 using AccessReview.Tests.Auth;
@@ -159,5 +160,40 @@ public sealed class CloseTests(PostgresFixture postgres)
         Is(HttpStatusCode.BadRequest, response);
         await using var context = Context(s.App.Db);
         Assert.Equal("active", (await context.Campaigns.SingleAsync(Ct)).Status);
+    }
+
+    [Fact]
+    public async Task RemediationsGoToTheOwnerAtCloseAndKeepThemAfterAChange()
+    {
+        await using var s = await CreateAsync(postgres);
+        await DecideAllAsync(s);
+
+        using (var toLead = await ChangeOwnerAsync(s, s.LeadId))
+        {
+            Is(HttpStatusCode.OK, toLead);
+        }
+        using (var closed = await CloseAsync(s))
+        {
+            Is(HttpStatusCode.OK, closed);
+        }
+        using (var toOther = await ChangeOwnerAsync(s, s.OtherId))
+        {
+            Is(HttpStatusCode.OK, toOther);
+        }
+
+        await using var context = Context(s.App.Db);
+        var owners = await context.Remediations.AsNoTracking().Select(r => r.OwnerUserId).ToListAsync(Ct);
+        Assert.Equal(2, owners.Count);
+        Assert.All(owners, o => Assert.Equal(s.LeadId, o));
+    }
+
+    private static async Task<HttpResponseMessage> ChangeOwnerAsync(ReviewSetup s, Guid owner)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, Browsing.Url($"/api/v1/systems/{s.System}"))
+        {
+            Content = JsonContent.Create(new { ownerUserId = owner }),
+        };
+        request.Headers.Add("X-XSRF-TOKEN", await s.Admin.SignedInCsrfAsync());
+        return await s.Admin.SendAsync(request, Ct);
     }
 }

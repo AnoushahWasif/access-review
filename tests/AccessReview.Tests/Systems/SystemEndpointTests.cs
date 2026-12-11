@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using AccessReview.Core.Accounts;
@@ -32,6 +33,16 @@ public sealed class SystemEndpointTests(PostgresFixture postgres)
 
     private static async Task<HttpResponseMessage> CreateAsync(HttpClient admin, object body) =>
         await admin.PostJsonAsync("/api/v1/systems", body, await admin.SignedInCsrfAsync());
+
+    private static async Task<HttpResponseMessage> ChangeOwnerAsync(HttpClient admin, Guid system, object body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Patch, Browsing.Url($"/api/v1/systems/{system}"))
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.Add("X-XSRF-TOKEN", await admin.SignedInCsrfAsync());
+        return await admin.SendAsync(request, Ct);
+    }
 
     private static async Task<HttpResponseMessage> UploadAsync(HttpClient admin, Guid system, string rows)
     {
@@ -130,5 +141,64 @@ public sealed class SystemEndpointTests(PostgresFixture postgres)
         using var response = await UploadAsync(admin, github, "A1,alice,,Admin,,\n");
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangingAndClearingTheOwnerAreAuditedWithFromAndTo()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+        var (first, _) = await app.CreateUserAsync("first@example.test");
+        var (second, _) = await app.CreateUserAsync("second@example.test");
+        using var created = await CreateAsync(admin, new { name = "AWS", kind = "csv", ownerUserId = first.Id });
+        var system = (await created.JsonAsync()).GetProperty("id").GetGuid();
+
+        using var changed = await ChangeOwnerAsync(admin, system, new { ownerUserId = second.Id });
+        using var cleared = await ChangeOwnerAsync(admin, system, new { ownerUserId = (Guid?)null });
+        using var again = await ChangeOwnerAsync(admin, system, new { ownerUserId = (Guid?)null });
+
+        Assert.Equal(second.Id, (await changed.JsonAsync()).GetProperty("ownerUserId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, (await cleared.JsonAsync()).GetProperty("ownerUserId").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        var events = (await ChainAsync(app.Db)).Where(e => e.Action == "system.owner_changed").ToList();
+        Assert.Equal(2, events.Count);
+        Assert.All(events, e => Assert.Equal(system, e.TargetId));
+        var (to, off) = (JsonDocument.Parse(events[0].Data).RootElement, JsonDocument.Parse(events[1].Data).RootElement);
+        Assert.Equal((first.Id, second.Id), (to.GetProperty("from").GetGuid(), to.GetProperty("to").GetGuid()));
+        Assert.Equal((second.Id, JsonValueKind.Null), (off.GetProperty("from").GetGuid(), off.GetProperty("to").ValueKind));
+    }
+
+    [Fact]
+    public async Task ABadOwnerChangeIsRefusedAndChangesNothing()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+        var (owner, _) = await app.CreateUserAsync("owner@example.test");
+        var (disabled, _) = await app.CreateUserAsync("gone@example.test");
+        await app.WithUserAsync(disabled.Id, (users, u) => { u.DisabledAt = DateTimeOffset.UtcNow; return users.UpdateAsync(u); });
+        var (auditor, _) = await app.CreateUserAsync("auditor@example.test", Roles.Auditor);
+        using var created = await CreateAsync(admin, new { name = "AWS", kind = "csv", ownerUserId = owner.Id });
+        var system = (await created.JsonAsync()).GetProperty("id").GetGuid();
+
+        object[] refused =
+        [
+            new { },
+            new { ownerUserId = "not-a-guid" },
+            new { ownerUserId = 7 },
+            new { ownerUserId = Guid.CreateVersion7() },
+            new { ownerUserId = disabled.Id },
+            new { ownerUserId = auditor.Id },
+        ];
+        foreach (var body in refused)
+        {
+            using var response = await ChangeOwnerAsync(admin, system, body);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        using var unknown = await ChangeOwnerAsync(admin, Guid.CreateVersion7(), new { ownerUserId = owner.Id });
+
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        await using var context = Context(app.Db);
+        Assert.Equal(owner.Id, (await context.Systems.SingleAsync(Ct)).OwnerUserId);
+        Assert.DoesNotContain(await ChainAsync(app.Db), e => e.Action == "system.owner_changed");
     }
 }
