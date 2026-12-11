@@ -103,8 +103,8 @@ From CI on 11 Dec 2026, the run for #170 (the users page and the invitation jour
 
 | Suite | Result |
 |-------|--------|
-| .NET (unit and integration, real PostgreSQL 18) | 517 passed, 0 failed |
-| Vitest (components, API client, seed generator and loader) | 152 passed |
+| .NET (unit and integration, real PostgreSQL 18) | 518 passed, 0 failed |
+| Vitest (components, API client, seed generator and loader) | 153 passed |
 | Playwright, Chromium | 24 passed, plus 6 screenshot captures, in 1.6 minutes: the setup sign-ins (including an admin with TOTP), the reviewer journey, admin and auditor views, 375 px with the keyboard alone, and invite → accept with TOTP → sign in |
 | axe (WCAG 2.0/2.1 A and AA) | No serious or critical findings on the 12 pages checked: sign-in, my reviews, not found, systems, a system, people, campaigns (as admin and as auditor), a campaign, the audit log, users, and the accept page with its QR code. Moderate and minor findings aren't gated or reported |
 | Trivy | 0 fixable HIGH or CRITICAL in either image, with one libc6 finding accepted until 24 Dec 2026 (`.trivyignore`) |
