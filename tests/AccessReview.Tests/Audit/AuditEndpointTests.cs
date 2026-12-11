@@ -95,6 +95,36 @@ public sealed class AuditEndpointTests(PostgresFixture postgres)
             (nobody.GetProperty("actorEmail").ValueKind, nobody.GetProperty("targetEmail").ValueKind));
     }
 
+    [Fact]
+    public async Task UserIdsInAnEventsDataAreNamedOnlyWhereTheActionHoldsThem()
+    {
+        await using var app = await StartAsync(events: 0);
+        var (admin, _) = await app.CreateUserAsync("admin@example.test", Roles.Admin, totp: true);
+        var (member, _) = await app.CreateUserAsync("member@example.test");
+        await using (var context = Context(app.Db))
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+            var audit = new AuditLog(context, TimeProvider.System);
+            await audit.WriteAsync(admin.Id, "system.owner_changed", "system", Guid.CreateVersion7(),
+                new { From = admin.Id, To = member.Id }, Ct);
+            await audit.WriteAsync(admin.Id, "campaign_item.reassigned", "campaign_item", Guid.CreateVersion7(),
+                new { From = (Guid?)null, To = Guid.CreateVersion7(), Reason = "Left" }, Ct);
+            // Not one of the listed actions, so a user id in its data stays an id.
+            await audit.WriteAsync(admin.Id, "people.imported", "upload", Guid.CreateVersion7(), new { From = member.Id }, Ct);
+            await transaction.CommitAsync(Ct);
+        }
+        using var auditor = await AuditorAsync(app);
+
+        var (_, body) = await GetAsync(auditor, "/api/v1/audit-events");
+
+        var (other, reassigned, owner) = (body[0].GetProperty("dataEmails"), body[1].GetProperty("dataEmails"), body[2].GetProperty("dataEmails"));
+        Assert.Equal(("admin@example.test", "member@example.test"), (owner.GetProperty("from").GetString(), owner.GetProperty("to").GetString()));
+        // No reviewer before, and one that isn't a user: nothing to name.
+        Assert.Empty(reassigned.EnumerateObject());
+        Assert.Empty(other.EnumerateObject());
+        Assert.Equal(member.Id, body[0].GetProperty("data").GetProperty("from").GetGuid());
+    }
+
     [Theory]
     [InlineData("limit=0")]
     [InlineData("limit=201")]

@@ -16,6 +16,7 @@ function event(seq: number, overrides: Partial<AuditEvent> = {}): AuditEvent {
     targetId: 'i1',
     targetEmail: null,
     data: { decision: 'revoke' },
+    dataEmails: {},
     hash: 'ab'.repeat(32),
     ...overrides,
   };
@@ -72,6 +73,30 @@ test('the actor, and a user the event is about, are named by email', async () =>
   expect(changed).toHaveTextContent('user lead@example.test · by admin@example.test');
   expect(changed).not.toHaveTextContent('u2');
   expect(decided).toHaveTextContent('campaign_item i1 · by lead@example.test');
+});
+
+test('users inside an event’s data are named by email', async () => {
+  fakeApi({
+    'GET /auth/me': me({ role: 'auditor' }),
+    'GET /audit-events?limit=50': {
+      status: 200,
+      body: [
+        event(1, {
+          action: 'system.owner_changed',
+          targetType: 'system',
+          targetId: 's1',
+          data: { from: 'u1', to: 'u2' },
+          dataEmails: { from: 'old.owner@example.test', to: 'new.owner@example.test' },
+        }),
+      ],
+    },
+  });
+  renderApp('/audit');
+
+  const list = await screen.findByRole('list', { name: 'Events' });
+  expect(within(list).getByText('from: old.owner@example.test')).toBeInTheDocument();
+  expect(within(list).getByText('to: new.owner@example.test')).toBeInTheDocument();
+  expect(within(list).queryByText(/: u2$/)).not.toBeInTheDocument();
 });
 
 test('a reason holding markup is shown as text', async () => {
@@ -204,6 +229,12 @@ test('helpers: unknown actions pass through, data of any shape becomes lines', (
   expect(actionText('system.owner_changed')).toBe('System owner changed');
   expect(actionText('brand.new')).toBe('brand.new');
   expect(dataLines({ systems: 2, ids: ['a'], note: 'x' })).toEqual(['systems: 2', 'ids: ["a"]', 'note: x']);
+  expect(dataLines({ from: 'u1', to: null, reason: 'Left' }, { from: 'lead@example.test' })).toEqual([
+    'from: lead@example.test',
+    'to: null',
+    'reason: Left',
+  ]);
+  expect(dataLines({ toString: 'x' }, {})).toEqual(['toString: x']);
   expect(dataLines(null)).toEqual([]);
   expect(dataLines([1, 2])).toEqual(['[1,2]']);
   expect(dataLines('plain')).toEqual(['"plain"']);

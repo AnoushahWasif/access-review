@@ -296,7 +296,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `GET /remediations` | Admin, Auditor, owner | Owners see their own |
 | `POST /remediations/{id}/done` | the system owner | → `marked_done`. Only a sync can make it `verified` |
 | `GET /campaigns/{id}/evidence` | Admin, Auditor | Closed campaigns only → `application/zip` |
-| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | Each event carries `actorEmail`, and `targetEmail` when the target is a user. Looked up when read, never stored in the log |
+| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | Each event carries `actorEmail`, `targetEmail` when the target is a user, and `dataEmails` for the data fields that hold user ids (an owner change's and a reassignment's `from` and `to`, an accepted invitation's `userId`). Looked up when read, never stored in the log |
 | `GET /health/live` · `GET /health/ready` | anyone | No details beyond up or down |
 
 Example decision:

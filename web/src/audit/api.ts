@@ -11,6 +11,8 @@ export interface AuditEvent {
   targetId: string | null;
   targetEmail: string | null;
   data: unknown;
+  /** Emails for the data fields that hold user ids, by field name. */
+  dataEmails: Record<string, string>;
   hash: string;
 }
 
@@ -83,12 +85,15 @@ export function actionText(action: string): string {
   return actionWords[action] ?? action;
 }
 
-/** The event's data as "key: value" lines. Text only: nothing in it is ever treated as markup. */
-export function dataLines(data: unknown): string[] {
+/**
+ * The event's data as "key: value" lines, with a user's email in place of their id where the
+ * server named one. Text only: nothing in it is ever treated as markup.
+ */
+export function dataLines(data: unknown, emails: Record<string, string> = {}): string[] {
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     return data === null || data === undefined ? [] : [JSON.stringify(data)];
   }
   return Object.entries(data as Record<string, unknown>).map(
-    ([key, value]) => `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
+    ([key, value]) => `${key}: ${Object.hasOwn(emails, key) ? emails[key] : typeof value === 'string' ? value : JSON.stringify(value)}`,
   );
 }

@@ -113,7 +113,6 @@ From CI, 11 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 
 ## Limitations
 
-- **User ids inside an audit event's data** (an owner change's from and to, a reassigned reviewer) are still shown as ids. The actor and a user the event is about are shown by email ([#172](https://github.com/AnoushahWasif/access-review/issues/172)).
 - **TOTP:**
   - A code can be used twice within its 30-second window ([#31](https://github.com/AnoushahWasif/access-review/issues/31)).
   - TOTP keys and recovery codes are stored unencrypted ([#29](https://github.com/AnoushahWasif/access-review/issues/29)).

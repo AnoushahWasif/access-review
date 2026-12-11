@@ -83,9 +83,9 @@ export function AuditPage() {
                 {e.targetType}
                 {(e.targetEmail ?? e.targetId) && <> {e.targetEmail ?? e.targetId}</>} · by {e.actorEmail ?? e.actorUserId ?? 'the system'}
               </p>
-              {dataLines(e.data).length > 0 && (
+              {dataLines(e.data, e.dataEmails).length > 0 && (
                 <ul className="mt-1 text-sm">
-                  {dataLines(e.data).map((line, i) => (
+                  {dataLines(e.data, e.dataEmails).map((line, i) => (
                     // Lines can repeat; their order is the key.
                     <li key={i} className="break-words">
                       {line}

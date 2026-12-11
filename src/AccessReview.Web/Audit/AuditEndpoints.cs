@@ -12,6 +12,14 @@ internal static class AuditEndpoints
     private const int MaxPageSize = 200;
     private const string UserTarget = "user";
 
+    /// <summary>The data fields that hold user ids, by action. Other fields are never looked up.</summary>
+    private static readonly Dictionary<string, string[]> UserIdFields = new()
+    {
+        ["system.owner_changed"] = ["from", "to"],
+        ["campaign_item.reassigned"] = ["from", "to"],
+        ["invitation.accepted"] = ["userId"],
+    };
+
     public static RouteGroupBuilder MapAuditEndpoints(this IEndpointRouteBuilder app)
     {
         var audit = app.MapGroup("/api/v1/audit-events").RequireAuthorization(Policies.AdminOrAuditor);
@@ -47,16 +55,39 @@ internal static class AuditEndpoints
         {
             query = query.Where(e => e.TargetId == targetId);
         }
-        var page = await query.OrderByDescending(e => e.Seq).Take(size).ToListAsync(cancellationToken);
+        var page = (await query.OrderByDescending(e => e.Seq).Take(size).ToListAsync(cancellationToken))
+            .Select(e => (Event: e, Data: Parse(e.Data))).ToList();
 
         // Looked up when read, never stored: the log stays free of personal data it could never
         // erase, and an email can't change after the account is made.
-        var ids = page.Select(e => e.ActorUserId)
-            .Concat(page.Where(e => e.TargetType == UserTarget).Select(e => e.TargetId))
+        var ids = page.Select(p => p.Event.ActorUserId)
+            .Concat(page.Where(p => p.Event.TargetType == UserTarget).Select(p => p.Event.TargetId))
+            .Concat(page.SelectMany(p => DataUserIds(p.Event.Action, p.Data).Select(d => (Guid?)d.Id)))
             .OfType<Guid>().Distinct().ToList();
         var emails = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.Email, cancellationToken);
-        return Results.Ok(page.Select(e => View(e, emails)));
+        return Results.Ok(page.Select(p => View(p.Event, p.Data, emails)));
+    }
+
+    private static IEnumerable<(string Field, Guid Id)> DataUserIds(string action, JsonElement data)
+    {
+        if (!UserIdFields.TryGetValue(action, out var fields) || data.ValueKind != JsonValueKind.Object)
+        {
+            yield break;
+        }
+        foreach (var field in fields)
+        {
+            if (data.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String && value.TryGetGuid(out var id))
+            {
+                yield return (field, id);
+            }
+        }
+    }
+
+    private static JsonElement Parse(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
     }
 
     private static async Task<IResult> VerifyAsync(AppDbContext db, CancellationToken cancellationToken)
@@ -66,11 +97,13 @@ internal static class AuditEndpoints
             report.Valid, report.Checked, report.HeadSeq, Convert.ToHexStringLower(report.HeadHash), report.BrokenAt));
     }
 
-    private static AuditEventView View(AuditEvent e, Dictionary<Guid, string?> emails)
+    private static AuditEventView View(AuditEvent e, JsonElement data, Dictionary<Guid, string?> emails)
     {
-        using var data = JsonDocument.Parse(e.Data);
+        var dataEmails = DataUserIds(e.Action, data)
+            .Select(d => (d.Field, Email: Email(d.Id))).Where(d => d.Email is not null)
+            .ToDictionary(d => d.Field, d => d.Email!);
         return new AuditEventView(e.Seq, e.Id, e.At, e.ActorUserId, Email(e.ActorUserId), e.Action, e.TargetType, e.TargetId,
-            e.TargetType == UserTarget ? Email(e.TargetId) : null, data.RootElement.Clone(), Convert.ToHexStringLower(e.Hash));
+            e.TargetType == UserTarget ? Email(e.TargetId) : null, data, dataEmails, Convert.ToHexStringLower(e.Hash));
 
         string? Email(Guid? id) => id is { } known ? emails.GetValueOrDefault(known) : null;
     }
@@ -78,6 +111,6 @@ internal static class AuditEndpoints
 
 internal sealed record AuditEventView(
     long Seq, Guid Id, DateTimeOffset At, Guid? ActorUserId, string? ActorEmail, string Action, string TargetType,
-    Guid? TargetId, string? TargetEmail, JsonElement Data, string Hash);
+    Guid? TargetId, string? TargetEmail, JsonElement Data, IReadOnlyDictionary<string, string> DataEmails, string Hash);
 
 internal sealed record ChainView(bool Valid, int Checked, long? HeadSeq, string HeadHash, ChainBreak? BrokenAt);
