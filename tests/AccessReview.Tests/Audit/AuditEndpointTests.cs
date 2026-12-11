@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using static AccessReview.Tests.Audit.AuditDb;
@@ -63,6 +64,35 @@ public sealed class AuditEndpointTests(PostgresFixture postgres)
         var (_, body) = await GetAsync(auditor, $"/api/v1/audit-events?targetType=user&targetId={target}");
 
         Assert.Equal(target, Assert.Single(body.EnumerateArray()).GetProperty("targetId").GetGuid());
+    }
+
+    [Fact]
+    public async Task EventsNameTheActorAndAUserTargetByEmail()
+    {
+        await using var app = await StartAsync(events: 1);
+        var (admin, _) = await app.CreateUserAsync("admin@example.test", Roles.Admin, totp: true);
+        var (member, _) = await app.CreateUserAsync("member@example.test");
+        await using (var context = Context(app.Db))
+        {
+            await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+            var audit = new AuditLog(context, TimeProvider.System);
+            await audit.WriteAsync(admin.Id, "user.role_changed", "user", member.Id, new { From = "member", To = "auditor" }, Ct);
+            // A system that happens to share an id with a user isn't that user.
+            await audit.WriteAsync(admin.Id, "system.created", "system", member.Id, null, Ct);
+            await transaction.CommitAsync(Ct);
+        }
+        using var auditor = await AuditorAsync(app);
+
+        var (_, body) = await GetAsync(auditor, "/api/v1/audit-events");
+
+        var (system, role, nobody) = (body[0], body[1], body[2]);
+        Assert.Equal(("admin@example.test", JsonValueKind.Null),
+            (system.GetProperty("actorEmail").GetString(), system.GetProperty("targetEmail").ValueKind));
+        Assert.Equal(("admin@example.test", "member@example.test"),
+            (role.GetProperty("actorEmail").GetString(), role.GetProperty("targetEmail").GetString()));
+        // The seeded event: no actor, and a target id that is no user's.
+        Assert.Equal((JsonValueKind.Null, JsonValueKind.Null),
+            (nobody.GetProperty("actorEmail").ValueKind, nobody.GetProperty("targetEmail").ValueKind));
     }
 
     [Theory]

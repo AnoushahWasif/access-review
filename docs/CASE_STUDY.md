@@ -40,7 +40,7 @@ I wanted a tool that makes the honest path the easy one. It should check its own
 ## Results
 
 From CI, 11 Dec 2026:
-- 516 .NET tests against a real PostgreSQL, 151 Vitest tests, and 24 Playwright tests.
+- 517 .NET tests against a real PostgreSQL, 152 Vitest tests, and 24 Playwright tests.
 - axe: no serious or critical accessibility findings on 12 pages.
 - Trivy: no fixable HIGH or CRITICAL findings, apart from the one accepted until 24 Dec.
 - Docker: both images are chiseled and run as non-root.
