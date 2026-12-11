@@ -5,9 +5,11 @@ export interface AuditEvent {
   id: string;
   at: string;
   actorUserId: string | null;
+  actorEmail: string | null;
   action: string;
   targetType: string;
   targetId: string | null;
+  targetEmail: string | null;
   data: unknown;
   hash: string;
 }

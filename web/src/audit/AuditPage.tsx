@@ -81,7 +81,7 @@ export function AuditPage() {
               </p>
               <p className="text-sm break-all text-slate-700">
                 {e.targetType}
-                {e.targetId && <> {e.targetId}</>} · by {e.actorUserId ?? 'the system'}
+                {(e.targetEmail ?? e.targetId) && <> {e.targetEmail ?? e.targetId}</>} · by {e.actorEmail ?? e.actorUserId ?? 'the system'}
               </p>
               {dataLines(e.data).length > 0 && (
                 <ul className="mt-1 text-sm">
