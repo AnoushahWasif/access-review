@@ -10,9 +10,11 @@ function event(seq: number, overrides: Partial<AuditEvent> = {}): AuditEvent {
     id: `e${String(seq)}`,
     at: '2027-04-01T10:00:00Z',
     actorUserId: 'u1',
+    actorEmail: null,
     action: 'campaign_item.decided',
     targetType: 'campaign_item',
     targetId: 'i1',
+    targetEmail: null,
     data: { decision: 'revoke' },
     hash: 'ab'.repeat(32),
     ...overrides,
@@ -43,6 +45,33 @@ test('events show the action in words, the target, the actor, the data and the h
   expect(closed).toHaveTextContent(`hash ${'ab'.repeat(8)}…`);
   expect(screen.getByText('something.new')).toBeInTheDocument();
   expect(screen.getByText(/by the system/)).toBeInTheDocument();
+});
+
+test('the actor, and a user the event is about, are named by email', async () => {
+  fakeApi({
+    'GET /auth/me': me({ role: 'auditor' }),
+    'GET /audit-events?limit=50': {
+      status: 200,
+      body: [
+        event(2, {
+          action: 'user.role_changed',
+          actorEmail: 'admin@example.test',
+          targetType: 'user',
+          targetId: 'u2',
+          targetEmail: 'lead@example.test',
+          data: { from: 'member', to: 'auditor' },
+        }),
+        event(1, { actorEmail: 'lead@example.test' }),
+      ],
+    },
+  });
+  renderApp('/audit');
+
+  const list = await screen.findByRole('list', { name: 'Events' });
+  const [changed, decided] = Array.from(list.querySelectorAll<HTMLElement>(':scope > li'));
+  expect(changed).toHaveTextContent('user lead@example.test · by admin@example.test');
+  expect(changed).not.toHaveTextContent('u2');
+  expect(decided).toHaveTextContent('campaign_item i1 · by lead@example.test');
 });
 
 test('a reason holding markup is shown as text', async () => {
