@@ -29,6 +29,9 @@ export const fetchSyncRuns = (systemId: string) => api.get<SyncRun[]>(`/systems/
 
 export const createSystem = (system: NewSystem) => api.post<ConnectedSystem>('/systems', system);
 
+export const changeOwner = (systemId: string, ownerUserId: string | null) =>
+  api.patch<ConnectedSystem>(`/systems/${systemId}`, { ownerUserId });
+
 export const startSync = (systemId: string) => api.post<{ jobId: string }>(`/systems/${systemId}/sync`);
 
 export const kindLabel = { csv: 'CSV upload', github: 'GitHub' } as const;
