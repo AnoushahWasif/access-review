@@ -10,6 +10,7 @@ internal static class AuditEndpoints
 {
     private const int DefaultPageSize = 50;
     private const int MaxPageSize = 200;
+    private const string UserTarget = "user";
 
     public static RouteGroupBuilder MapAuditEndpoints(this IEndpointRouteBuilder app)
     {
@@ -47,7 +48,15 @@ internal static class AuditEndpoints
             query = query.Where(e => e.TargetId == targetId);
         }
         var page = await query.OrderByDescending(e => e.Seq).Take(size).ToListAsync(cancellationToken);
-        return Results.Ok(page.Select(View));
+
+        // Looked up when read, never stored: the log stays free of personal data it could never
+        // erase, and an email can't change after the account is made.
+        var ids = page.Select(e => e.ActorUserId)
+            .Concat(page.Where(e => e.TargetType == UserTarget).Select(e => e.TargetId))
+            .OfType<Guid>().Distinct().ToList();
+        var emails = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => u.Email, cancellationToken);
+        return Results.Ok(page.Select(e => View(e, emails)));
     }
 
     private static async Task<IResult> VerifyAsync(AppDbContext db, CancellationToken cancellationToken)
@@ -57,16 +66,18 @@ internal static class AuditEndpoints
             report.Valid, report.Checked, report.HeadSeq, Convert.ToHexStringLower(report.HeadHash), report.BrokenAt));
     }
 
-    private static AuditEventView View(AuditEvent e)
+    private static AuditEventView View(AuditEvent e, Dictionary<Guid, string?> emails)
     {
         using var data = JsonDocument.Parse(e.Data);
-        return new AuditEventView(e.Seq, e.Id, e.At, e.ActorUserId, e.Action, e.TargetType, e.TargetId,
-            data.RootElement.Clone(), Convert.ToHexStringLower(e.Hash));
+        return new AuditEventView(e.Seq, e.Id, e.At, e.ActorUserId, Email(e.ActorUserId), e.Action, e.TargetType, e.TargetId,
+            e.TargetType == UserTarget ? Email(e.TargetId) : null, data.RootElement.Clone(), Convert.ToHexStringLower(e.Hash));
+
+        string? Email(Guid? id) => id is { } known ? emails.GetValueOrDefault(known) : null;
     }
 }
 
 internal sealed record AuditEventView(
-    long Seq, Guid Id, DateTimeOffset At, Guid? ActorUserId, string Action, string TargetType, Guid? TargetId,
-    JsonElement Data, string Hash);
+    long Seq, Guid Id, DateTimeOffset At, Guid? ActorUserId, string? ActorEmail, string Action, string TargetType,
+    Guid? TargetId, string? TargetEmail, JsonElement Data, string Hash);
 
 internal sealed record ChainView(bool Valid, int Checked, long? HeadSeq, string HeadHash, ChainBreak? BrokenAt);
