@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using AccessReview.Core;
 using AccessReview.Core.Audit;
@@ -20,12 +21,12 @@ public sealed class PeopleImportTests(PostgresFixture postgres)
 
     private async Task<TestDatabase> NewDatabaseAsync() => await (await postgres.CreateDatabaseAsync()).MigrateAsync();
 
-    private async Task<ImportOutcome> ImportAsync(TestDatabase db, string rows, bool confirm = false)
+    private async Task<ImportOutcome> ImportAsync(TestDatabase db, string rows, bool confirm = false, OrgCalendar? calendar = null)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Header + rows));
         var parsed = PeopleFile.Parse(CsvReader.Read(stream, PeopleFile.Columns));
         await using var context = Context(db);
-        return await new PeopleImport(context, new AuditLog(context, _clock), new OrgCalendar(TimeZoneInfo.Utc, _clock))
+        return await new PeopleImport(context, new AuditLog(context, _clock), calendar ?? new OrgCalendar(TimeZoneInfo.Utc, _clock))
             .ApplyAsync(parsed, confirm, null, Guid.CreateVersion7(), Ct);
     }
 
@@ -82,6 +83,23 @@ public sealed class PeopleImportTests(PostgresFixture postgres)
         var people = await PeopleAsync(db);
         Assert.Equal("Sales", people["E2"].Department);
         Assert.Equal(people["E2"].Id, people["E3"].ManagerId);
+    }
+
+    [Theory]
+    // 02:00 on 5 Dec in Karachi (UTC+5) is still 4 Dec in UTC.
+    [InlineData("Asia/Karachi", "2026-12-04T21:00:00Z", "2026-12-05")]
+    // 19:00 on 4 Dec in Los Angeles (UTC-8) is already 5 Dec in UTC.
+    [InlineData("America/Los_Angeles", "2026-12-05T03:00:00Z", "2026-12-04")]
+    [InlineData("", "2026-12-05T03:00:00Z", "2026-12-05")]
+    public async Task ALeaversEndDateIsTodayWhereTheOrganisationIs(string zone, string utc, string expected)
+    {
+        var db = await NewDatabaseAsync();
+        var calendar = new OrgCalendar(OrgCalendar.FindZone(zone)!, new TestClock(DateTimeOffset.Parse(utc, CultureInfo.InvariantCulture)));
+        await ImportAsync(db, Staff(10), calendar: calendar);
+
+        await ImportAsync(db, Staff(10, skip: 1), calendar: calendar);
+
+        Assert.Equal(DateOnly.Parse(expected, CultureInfo.InvariantCulture), (await PeopleAsync(db))["E1"].EndedOn);
     }
 
     [Fact]
