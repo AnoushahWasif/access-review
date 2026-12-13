@@ -43,6 +43,8 @@ services:
     environment:
       ConnectionStrings__App: *app-db
       App__PublicUrl: https://localhost:8443/
+      # Due dates and end dates are dates here. Set on both, so a missing zone database fails at startup.
+      App__TimeZone: &time-zone America/New_York
       Kestrel__Certificates__Default__Path: /certs/localhost.crt
       Kestrel__Certificates__Default__KeyPath: /certs/localhost.key
     volumes:
@@ -61,6 +63,7 @@ services:
     image: access-review-worker:local
     environment:
       ConnectionStrings__App: *app-db
+      App__TimeZone: *time-zone
     depends_on:
       migrate: { condition: service_completed_successfully }
     read_only: true
