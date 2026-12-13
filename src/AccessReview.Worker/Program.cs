@@ -9,7 +9,7 @@ internal static class Program
     public static async Task Main(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(args);
-        builder.Services.AddAccessReviewWorker(builder.Configuration.GetConnectionString("App"));
+        builder.Services.AddAccessReviewWorker(builder.Configuration.GetConnectionString("App"), builder.Configuration["App:TimeZone"]);
         builder.Services.AddGitHub(builder.Configuration.GetSection("GitHub").Get<GitHubSettings>());
         await builder.Build().RunAsync();
     }

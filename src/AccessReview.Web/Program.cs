@@ -1,3 +1,4 @@
+using AccessReview.Core;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
@@ -13,6 +14,7 @@ using AccessReview.Web.Remediations;
 using AccessReview.Web.Reviews;
 using AccessReview.Web.Systems;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -35,7 +37,12 @@ builder.Services.AddOptions<AppSettings>()
     .BindConfiguration("App")
     .Validate(settings => AppSettings.IsValidPublicUrl(settings.PublicUrl, builder.Environment.IsDevelopment()),
         "App:PublicUrl must be an absolute https URL with no query or fragment.")
+    .Validate(settings => OrgCalendar.FindZone(settings.TimeZone) is not null,
+        "App:TimeZone must be an IANA time zone id such as Europe/London, or unset for UTC.")
     .ValidateOnStart();
+builder.Services.AddSingleton(provider => new OrgCalendar(
+    OrgCalendar.FindZone(provider.GetRequiredService<IOptions<AppSettings>>().Value.TimeZone)!,
+    provider.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<InvitationService>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<JobQueue>();

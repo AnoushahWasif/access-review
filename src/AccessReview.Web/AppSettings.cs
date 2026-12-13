@@ -8,6 +8,9 @@ internal sealed class AppSettings
     /// </summary>
     public Uri? PublicUrl { get; set; }
 
+    /// <summary>An IANA id such as "Asia/Karachi" for the organisation's calendar dates. Unset is UTC.</summary>
+    public string? TimeZone { get; set; }
+
     public Uri Link(string pathAndFragment) =>
         new($"{PublicUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/')}/{pathAndFragment}");
 
