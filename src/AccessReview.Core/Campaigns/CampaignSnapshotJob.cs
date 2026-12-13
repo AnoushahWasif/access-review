@@ -13,7 +13,7 @@ namespace AccessReview.Core.Campaigns;
 /// Copies every active grant of a draft campaign's systems into items, with hints and a proposed
 /// reviewer (C1, decision 7). Either every item is made or none is, and the campaign records why.
 /// </summary>
-public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, TimeProvider time) : IJobHandler
+public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, OrgCalendar calendar) : IJobHandler
 {
     public const string JobKind = "campaign.snapshot";
 
@@ -48,7 +48,7 @@ public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, TimePro
             .AsNoTracking().ToListAsync(cancellationToken);
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215317)", cancellationToken);
 
-        var now = time.GetUtcNow();
+        var now = calendar.Now;
         var problems = new List<string>();
         var syncs = await LatestSyncsAsync(systemIds, now, cancellationToken);
         foreach (var system in systems.Where(s => !syncs.ContainsKey(s.Id)).OrderBy(s => s.Name, StringComparer.Ordinal))
@@ -163,7 +163,7 @@ public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, TimePro
             .Distinct()
             .GroupBy(h => (h.Department, h.EntitlementId))
             .ToDictionary(g => g.Key, g => g.Count());
-        var hints = new RiskHints(departmentSizes, holders, now);
+        var hints = new RiskHints(departmentSizes, holders, now, calendar.DateOf(now));
 
         var items = new List<CampaignItem>(grants.Count);
         foreach (var g in grants)

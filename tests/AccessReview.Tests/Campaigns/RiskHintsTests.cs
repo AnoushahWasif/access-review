@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.GitHub;
 using AccessReview.Core.People;
@@ -22,7 +23,8 @@ public sealed class RiskHintsTests
     private static RiskHints Rules(int departmentSize = 0, int holders = 0) => new(
         new Dictionary<string, int> { ["Engineering"] = departmentSize },
         new Dictionary<(string, Guid), int> { [("Engineering", BillingAdmin)] = holders },
-        Now);
+        Now,
+        Today);
 
     private static string Names(params string[] hints) => string.Join(' ', hints);
 

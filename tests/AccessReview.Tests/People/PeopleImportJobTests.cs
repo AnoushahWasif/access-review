@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.People;
@@ -51,7 +52,7 @@ public sealed class PeopleImportJobTests(PostgresFixture postgres)
     {
         await using (var context = Context(db))
         {
-            var import = new PeopleImport(context, new AuditLog(context, TimeProvider.System), TimeProvider.System);
+            var import = new PeopleImport(context, new AuditLog(context, TimeProvider.System), new OrgCalendar(TimeZoneInfo.Utc, TimeProvider.System));
             await new PeopleImportJob(context, import).RunAsync(job, Ct);
         }
         await using var check = Context(db);

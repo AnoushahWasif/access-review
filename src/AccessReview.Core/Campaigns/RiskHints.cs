@@ -40,18 +40,22 @@ public sealed class RiskHints
     private readonly IReadOnlyDictionary<string, int> _departmentSizes;
     private readonly IReadOnlyDictionary<(string Department, Guid EntitlementId), int> _holders;
     private readonly DateTimeOffset _now;
+    private readonly DateOnly _today;
 
     /// <param name="departmentSizes">Active people per department.</param>
     /// <param name="holders">Active people per department holding each entitlement, counting each person once.</param>
     /// <param name="now">The snapshot time.</param>
+    /// <param name="today">The snapshot's date in the organisation's time zone, which end dates are compared with.</param>
     public RiskHints(
         IReadOnlyDictionary<string, int> departmentSizes,
         IReadOnlyDictionary<(string Department, Guid EntitlementId), int> holders,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        DateOnly today)
     {
         _departmentSizes = departmentSizes;
         _holders = holders;
         _now = now;
+        _today = today;
     }
 
     public ItemHints For(HintGrant grant)
@@ -60,13 +64,12 @@ public sealed class RiskHints
         var hints = new List<string>();
         var details = new Dictionary<string, object>(StringComparer.Ordinal);
         var person = grant.Person;
-        var today = DateOnly.FromDateTime(_now.UtcDateTime);
 
         if (person is null)
         {
             hints.Add(Hint.Unlinked);
         }
-        else if (person.Status == PersonStatus.Left || person.EndedOn < today)
+        else if (person.Status == PersonStatus.Left || person.EndedOn < _today)
         {
             hints.Add(Hint.Leaver);
             details[Hint.Leaver] = new { status = person.Status, endedOn = person.EndedOn };

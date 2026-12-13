@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Jobs;
@@ -102,7 +103,7 @@ public sealed class CampaignSnapshotJobTests(PostgresFixture postgres)
     {
         await using var context = Context(db);
         var job = new Job { Kind = CampaignSnapshotJob.JobKind, Payload = JsonSerializer.Serialize(new { campaignId = campaign }) };
-        await new CampaignSnapshotJob(context, new AuditLog(context, TimeProvider.System), TimeProvider.System).RunAsync(job, Ct);
+        await new CampaignSnapshotJob(context, new AuditLog(context, TimeProvider.System), new OrgCalendar(TimeZoneInfo.Utc, TimeProvider.System)).RunAsync(job, Ct);
     }
 
     private static async Task<Campaign> ReadCampaignAsync(TestDatabase db, Guid campaign)

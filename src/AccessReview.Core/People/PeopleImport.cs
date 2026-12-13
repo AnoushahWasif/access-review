@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AccessReview.Core.People;
 
 /// <summary>Writes a parsed HR export (S3): all of it in one transaction, or none of it.</summary>
-public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider time)
+public sealed class PeopleImport(AppDbContext db, AuditLog audit, OrgCalendar calendar)
 {
     public const string Added = "added";
     public const string Updated = "updated";
@@ -36,7 +36,7 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, TimeProvider t
 
         var existing = await db.People.ToDictionaryAsync(p => p.EmployeeId, StringComparer.Ordinal, cancellationToken);
         var inFile = file.People.ToDictionary(p => p.EmployeeId, StringComparer.Ordinal);
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = calendar.Today;
 
         var active = existing.Values.Count(p => p.Status == PersonStatus.Active);
         var leaving = existing.Values.Count(p => p.Status == PersonStatus.Active

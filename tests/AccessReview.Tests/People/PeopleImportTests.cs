@@ -1,4 +1,5 @@
 using System.Text;
+using AccessReview.Core;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Csv;
 using AccessReview.Core.People;
@@ -24,7 +25,7 @@ public sealed class PeopleImportTests(PostgresFixture postgres)
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Header + rows));
         var parsed = PeopleFile.Parse(CsvReader.Read(stream, PeopleFile.Columns));
         await using var context = Context(db);
-        return await new PeopleImport(context, new AuditLog(context, _clock), _clock)
+        return await new PeopleImport(context, new AuditLog(context, _clock), new OrgCalendar(TimeZoneInfo.Utc, _clock))
             .ApplyAsync(parsed, confirm, null, Guid.CreateVersion7(), Ct);
     }
 
