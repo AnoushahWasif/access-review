@@ -2,7 +2,7 @@
 
 Which tests prove each acceptance check in [TESTING.md](TESTING.md#acceptance-checks), and what isn't covered yet. Test names are the method names, so `dotnet test --filter Name~<name>` runs one.
 
-Counts are from CI, 11 Dec 2026: 518 .NET test cases (371 test methods; 45 of them are theories that run several cases each), 153 Vitest tests, and 24 Playwright tests plus 6 screenshot captures. Every CI run uploads the .NET results as TRX (`test-results`), the Playwright HTML report (`playwright-report`) and the screenshots, as artifacts of the run.
+Counts are from CI, 13 Dec 2026: 537 .NET test cases (380 test methods; 50 of them are theories that run several cases each), 153 Vitest tests, and 24 Playwright tests plus 6 screenshot captures. Every CI run uploads the .NET results as TRX (`test-results`), the Playwright HTML report (`playwright-report`) and the screenshots, as artifacts of the run.
 
 ## Acceptance checks
 
@@ -23,6 +23,7 @@ Counts are from CI, 11 Dec 2026: 518 .NET test cases (371 test methods; 45 of th
 | **R3, SR14:** evidence | `EvidenceTests`: `ThePackHasEveryFileAndTheManifestHashesMatchThem`, `AFormulaInALoginIsExportedAsText`, `ThirtyDecisionsInAMinuteShowInTheReviewersPace`. `CsvTableTests.FormulaLeadingCellsAreShownAsText` |
 | **R4, SR11:** the audit chain | `AuditChainTests`: `AnEditedEventIsCaughtAtThatEvent`, `ADeletedEventIsCaughtAtTheOneAfterIt`, `AnEventWithAForgedLinkIsCaught`. `AuditLogTests`: `FiftyConcurrentWritersMakeOneUnbrokenChain`, `TheAppRoleCannotRewriteHistory`. In a browser: "checks the audit chain and finds it intact" |
 | **R4:** auditors can tell who acted | `AuditEndpointTests`: `EventsNameTheActorAndAUserTargetByEmail` (a system target sharing a user's id isn't named), `UserIdsInAnEventsDataAreNamedOnlyWhereTheActionHoldsThem`. Vitest: "the actor, and a user the event is about, are named by email" |
+| **Dates in the org's time zone** | `OrgCalendarTests` (a date across UTC midnight, daylight saving, only IANA ids). `PeopleImportTests.ALeaversEndDateIsTodayWhereTheOrganisationIs` (Karachi at 02:00, Los Angeles at 19:00). `TimeZoneSettingTests` (the zone reaches web and worker; a bad one stops both). The image job runs the stack with `America/New_York` |
 | **SR1:** lockout and one answer for every failure | `AuthTests`: `FiveWrongPasswordsLockOutEvenTheRightOne`, `UnknownEmailWrongPasswordLockedAndDisabledAllLookTheSame`, `SignInIsRateLimitedPerClient` |
 | **SR3:** anti-forgery and cookies | `AuthTests`: `StateChangingRequestsNeedTheAntiForgeryToken`, `SignInSetsAHardenedSessionCookie` |
 | **SR7:** a disabled user's session ends | `AuthTests.DisablingAUserEndsTheirSessionAtTheNextStampCheck`. `UserManagementTests`: `ADisabledAdminsStillValidSessionCannotChangeAnyone`, `TwoAdminsDisablingEachOtherAtOnceLeaveOneActiveAdmin` |
