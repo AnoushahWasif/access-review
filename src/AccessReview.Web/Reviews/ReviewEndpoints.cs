@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
@@ -31,7 +32,7 @@ internal static class ReviewEndpoints
 
     /// <summary>My items in campaigns that have started. A draft's reviewers can still change, so it isn't shown.</summary>
     private static async Task<IResult> ListAsync(
-        ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, TimeProvider time,
+        ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, OrgCalendar calendar,
         Guid? campaignId = null, string? state = null, int? page = null, int? pageSize = null,
         CancellationToken cancellationToken = default)
     {
@@ -62,14 +63,14 @@ internal static class ReviewEndpoints
             .ThenBy(r => r.Item.AccountLogin).ThenBy(r => r.Item.EntitlementKey).ThenBy(r => r.Item.Id)
             .Skip((number - 1) * size).Take(size)
             .ToListAsync(cancellationToken);
-        var today = Today(time);
+        var today = calendar.Today;
         return Results.Ok(new ReviewPage(rows.Select(r => ReviewItem.From(r, today)).ToList(), total, number, size));
     }
 
     /// <summary>Keep or revoke one item (C2), guarded by <c>If-Match</c> so a second tab can't overwrite the first (SR12).</summary>
     private static async Task<IResult> DecideAsync(
         Guid id, DecisionRequest request, HttpContext http, ClaimsPrincipal principal, UserManager<AppUser> users,
-        AppDbContext db, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+        AppDbContext db, AuditLog audit, OrgCalendar calendar, CancellationToken cancellationToken)
     {
         if (request.Decision is not (CampaignItem.Keep or CampaignItem.Revoke))
         {
@@ -125,7 +126,7 @@ internal static class ReviewEndpoints
                 {
                     ["current"] = ReviewItem.From(
                         new MyItem { Item = item, CampaignName = campaign.Name, CampaignStatus = campaign.Status, DueOn = campaign.DueOn },
-                        Today(time)),
+                        calendar.Today),
                 });
         }
         // Checked again here, not only at assignment: the person may have been linked to this login since (SR6).
@@ -143,7 +144,7 @@ internal static class ReviewEndpoints
         var previous = item.Decision;
         item.Decision = request.Decision;
         item.Reason = reason;
-        item.DecidedAt = time.GetUtcNow();
+        item.DecidedAt = calendar.Now;
         item.DecidedBy = me;
         await db.SaveChangesAsync(cancellationToken);
         await audit.WriteAsync(me, "campaign_item.decided", "campaign_item", id,
@@ -160,7 +161,7 @@ internal static class ReviewEndpoints
     /// </summary>
     private static async Task<IResult> BulkKeepAsync(
         BulkKeepRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
-        AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+        AuditLog audit, OrgCalendar calendar, CancellationToken cancellationToken)
     {
         var ids = request.ItemIds?.Distinct().ToArray() ?? [];
         if (ids.Length is 0 or > MaxBulk)
@@ -218,7 +219,7 @@ internal static class ReviewEndpoints
                 });
         }
 
-        var now = time.GetUtcNow();
+        var now = calendar.Now;
         foreach (var item in items)
         {
             item.Decision = CampaignItem.Keep;
@@ -245,8 +246,6 @@ internal static class ReviewEndpoints
 
     private static IResult NotMine() =>
         Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such item");
-
-    private static DateOnly Today(TimeProvider time) => DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
 
     public static string ETag(uint version) => $"\"{version.ToString(CultureInfo.InvariantCulture)}\"";
 

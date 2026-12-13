@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
@@ -39,12 +40,12 @@ internal static class CampaignEndpoints
     /// <summary>Creates a draft and queues its snapshot in one transaction (C1, decision 6).</summary>
     private static async Task<IResult> CreateAsync(
         CreateCampaignRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
-        JobQueue jobs, AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+        JobQueue jobs, AuditLog audit, OrgCalendar calendar, CancellationToken cancellationToken)
     {
         var name = request.Name?.Trim() ?? "";
         var systemIds = request.SystemIds?.Distinct().ToArray() ?? [];
-        var now = time.GetUtcNow();
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var now = calendar.Now;
+        var today = calendar.DateOf(now);
         var errors = new Dictionary<string, string[]>();
         if (name.Length is 0 or > 200)
         {
@@ -117,7 +118,7 @@ internal static class CampaignEndpoints
     }
 
     /// <summary>One campaign with its snapshot problems and progress per reviewer and per system (C4).</summary>
-    private static async Task<IResult> GetAsync(Guid id, AppDbContext db, TimeProvider time, CancellationToken cancellationToken)
+    private static async Task<IResult> GetAsync(Guid id, AppDbContext db, OrgCalendar calendar, CancellationToken cancellationToken)
     {
         var campaign = await db.Campaigns.AsNoTracking().SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
         if (campaign is null)
@@ -125,7 +126,7 @@ internal static class CampaignEndpoints
             return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such campaign");
         }
 
-        var overdue = campaign.Status == Campaign.Active && DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime) > campaign.DueOn;
+        var overdue = campaign.Status == Campaign.Active && calendar.Today > campaign.DueOn;
         var byReviewer = await (
             from i in db.CampaignItems
             join u in db.Users on i.ReviewerUserId equals u.Id
@@ -199,7 +200,7 @@ internal static class CampaignEndpoints
     /// <summary>Draft to active (C1). Only once the snapshot is ready, and while every reviewer can still sign in.</summary>
     private static async Task<IResult> ActivateAsync(
         Guid id, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, AuditLog audit,
-        TimeProvider time, CancellationToken cancellationToken)
+        OrgCalendar calendar, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         // Locked, so two Admins activating at once can't both pass the checks.
@@ -232,7 +233,7 @@ internal static class CampaignEndpoints
         }
 
         campaign.Status = Campaign.Active;
-        campaign.ActivatedAt = time.GetUtcNow();
+        campaign.ActivatedAt = calendar.Now;
         await db.SaveChangesAsync(cancellationToken);
         var items = await db.CampaignItems.CountAsync(i => i.CampaignId == id, cancellationToken);
         await audit.WriteAsync(Guid.Parse(users.GetUserId(principal)!), "campaign.activated", "campaign", id,
@@ -248,7 +249,7 @@ internal static class CampaignEndpoints
     /// </summary>
     private static async Task<IResult> CloseAsync(
         Guid id, CloseRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
-        AuditLog audit, TimeProvider time, CancellationToken cancellationToken)
+        AuditLog audit, OrgCalendar calendar, CancellationToken cancellationToken)
     {
         var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
         if (reason is { Length: > 2000 } || reason?.Contains('\0', StringComparison.Ordinal) == true)
@@ -280,7 +281,7 @@ internal static class CampaignEndpoints
                 extensions: new Dictionary<string, object?> { ["openItems"] = open });
         }
 
-        var now = time.GetUtcNow();
+        var now = calendar.Now;
         var admin = Guid.Parse(users.GetUserId(principal)!);
         await db.CampaignItems.Where(i => i.CampaignId == id && i.Decision == null)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.Decision, CampaignItem.NotReviewed).SetProperty(i => i.DecidedAt, (DateTimeOffset?)now),
@@ -294,7 +295,7 @@ internal static class CampaignEndpoints
             where i.CampaignId == id && i.Decision == CampaignItem.Revoke
             select new { i.Id, i.GrantId, s.OwnerUserId })
             .ToListAsync(cancellationToken);
-        var dueOn = DateOnly.FromDateTime(now.UtcDateTime).AddDays(RemediationDays);
+        var dueOn = calendar.DateOf(now).AddDays(RemediationDays);
         db.Remediations.AddRange(revokes.Select(r => new Remediation
         {
             CampaignItemId = r.Id,
