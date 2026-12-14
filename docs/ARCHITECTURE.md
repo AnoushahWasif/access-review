@@ -148,6 +148,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - The app's database role can `INSERT` and `SELECT` on `audit_events` but not `UPDATE` or `DELETE`.
 - Options: a separate log service; a ledger database (Amazon QLDB, now shut down); or S3 Object Lock.
 - Why: a log written in a second system can disagree with the database after a crash. A log in the same transaction can't.
+- No email addresses in the log, because nothing in it can ever be erased ([#52](https://github.com/AnoushahWasif/access-review/issues/52)). Events name people by id, and the audit page looks the email up from `users` or `invitations` when it's read. `AuditLog` refuses data with a field whose name contains "email". Free-text reasons are the reviewer's own words and are kept as typed.
 - Limit, stated plainly: someone with the database owner role could rewrite the whole chain consistently. That's why the evidence pack records the head hash at export time. Anchoring the head hash outside the database (S3 Object Lock) is a later step.
 - Check: chain verification tests, a test that the app role's `UPDATE` is refused, and 50 concurrent writers producing one valid chain.
 
@@ -296,7 +297,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `GET /remediations` | Admin, Auditor, owner | Owners see their own |
 | `POST /remediations/{id}/done` | the system owner | → `marked_done`. Only a sync can make it `verified` |
 | `GET /campaigns/{id}/evidence` | Admin, Auditor | Closed campaigns only → `application/zip` |
-| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | Each event carries `actorEmail`, `targetEmail` when the target is a user, and `dataEmails` for the data fields that hold user ids (an owner change's and a reassignment's `from` and `to`, an accepted invitation's `userId`). Looked up when read, never stored in the log |
+| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | Each event carries `actorEmail`, `targetEmail` when the target is a user or an invitation, and `dataEmails` for the data fields that hold user ids (an owner change's and a reassignment's `from` and `to`, an accepted invitation's `userId`). Looked up when read, never stored in the log |
 | `GET /health/live` · `GET /health/ready` | anyone | No details beyond up or down |
 
 Example decision:

@@ -96,6 +96,7 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 ## Known limits
 
 - **A malicious Admin can do a lot.** They can reassign items to a friendly reviewer, close a campaign early, or invite a fake auditor. All of it is logged and shown in the evidence (reassignments and early closes are listed on their own), but not prevented. Real separation would need two-person approval for those actions. That's a candidate for later.
+- **Free text in the audit log can't be erased.** Email fields are refused, but a reviewer who types a name or an email into a reason has put it there for good. The reason is the decision record, so it's kept as written.
 - **The database owner can rewrite the audit chain consistently.** The head hash in past exports would expose it, but only if someone compares. Anchoring the head hash in S3 Object Lock is the planned fix.
 - **Read-only means slower removal.** A leaver's access stays until a human removes it. The app shows it as overdue, but can't fix it.
 - **The data is only as good as the exports.** If the HR export says someone is active when they've left, the leaver hint won't fire.
