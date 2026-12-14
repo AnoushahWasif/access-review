@@ -1,4 +1,5 @@
 using System.Text;
+using AccessReview.Core;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Csv;
 using AccessReview.Core.People;
@@ -41,7 +42,7 @@ public sealed class AccountLinkerTests(PostgresFixture postgres)
     {
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(PeopleHeader + rows));
         await using var context = Context(db);
-        var outcome = await new PeopleImport(context, new AuditLog(context, TimeProvider.System), TimeProvider.System)
+        var outcome = await new PeopleImport(context, new AuditLog(context, TimeProvider.System), new OrgCalendar(TimeZoneInfo.Utc, TimeProvider.System))
             .ApplyAsync(PeopleFile.Parse(CsvReader.Read(stream, PeopleFile.Columns)), true, null, null, Ct);
         Assert.True(outcome.Problems.Count == 0, string.Join("; ", outcome.Problems));
     }

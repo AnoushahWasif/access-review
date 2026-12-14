@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Csv;
@@ -33,7 +34,7 @@ public sealed class AccountEndpointTests(PostgresFixture postgres)
         using (var people = new MemoryStream(Encoding.UTF8.GetBytes(
             "employee_id,email,name,department,manager_employee_id,status,end_date\nE1,alice@x.test,Alice,,,active,\nE2,bob@x.test,Bob,,,active,\n")))
         {
-            await new PeopleImport(context, audit, TimeProvider.System)
+            await new PeopleImport(context, audit, new OrgCalendar(TimeZoneInfo.Utc, TimeProvider.System))
                 .ApplyAsync(PeopleFile.Parse(CsvReader.Read(people, PeopleFile.Columns)), true, null, null, Ct);
         }
         using (var grants = new MemoryStream(Encoding.UTF8.GetBytes(

@@ -123,10 +123,14 @@ internal static class Browsing
         (await (await browser.MeAsync()).JsonAsync()).GetProperty("csrfToken").GetString()!;
 }
 
-/// <summary>A clock tests can move forward.</summary>
-public sealed class TestClock : TimeProvider
+/// <summary>A clock tests can move forward, starting now or at a given moment.</summary>
+public sealed class TestClock(DateTimeOffset start) : TimeProvider
 {
-    private DateTimeOffset _now = DateTimeOffset.UtcNow;
+    private DateTimeOffset _now = start;
+
+    public TestClock() : this(DateTimeOffset.UtcNow)
+    {
+    }
 
     public override DateTimeOffset GetUtcNow() => _now;
 

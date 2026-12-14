@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
@@ -69,7 +70,7 @@ public sealed class CampaignEndpointTests(PostgresFixture postgres)
     {
         await using var context = Context(app.Db);
         var job = await context.Jobs.SingleAsync(j => j.Kind == CampaignSnapshotJob.JobKind, Ct);
-        await new CampaignSnapshotJob(context, new AuditLog(context, TimeProvider.System), TimeProvider.System).RunAsync(job, Ct);
+        await new CampaignSnapshotJob(context, new AuditLog(context, TimeProvider.System), new OrgCalendar(TimeZoneInfo.Utc, TimeProvider.System)).RunAsync(job, Ct);
     }
 
     private async Task<Guid> CreateAsync(HttpClient admin)

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using AccessReview.Core;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
@@ -25,7 +26,7 @@ internal static class RemediationEndpoints
     }
 
     private static async Task<IResult> ListAsync(
-        ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, TimeProvider time,
+        ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, OrgCalendar calendar,
         Guid? campaignId = null, string? status = null, int? page = null, int? pageSize = null,
         CancellationToken cancellationToken = default)
     {
@@ -61,14 +62,14 @@ internal static class RemediationEndpoints
         var rows = await query.OrderBy(r => r.Remediation.DueOn).ThenBy(r => r.SystemName).ThenBy(r => r.AccountLogin)
             .ThenBy(r => r.Remediation.Id)
             .Skip((number - 1) * size).Take(size).ToListAsync(cancellationToken);
-        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var today = calendar.Today;
         return Results.Ok(new RemediationPage(rows.Select(r => RemediationView.From(r, today)).ToList(), total, number, size));
     }
 
     /// <summary>The owner says the access is gone. Only a later sync can verify it (R2).</summary>
     private static async Task<IResult> DoneAsync(
         Guid id, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, AuditLog audit,
-        TimeProvider time, CancellationToken cancellationToken)
+        OrgCalendar calendar, CancellationToken cancellationToken)
     {
         var me = Guid.Parse(users.GetUserId(principal)!);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -86,13 +87,13 @@ internal static class RemediationEndpoints
         }
 
         remediation.Status = Remediation.MarkedDone;
-        remediation.MarkedDoneAt = time.GetUtcNow();
+        remediation.MarkedDoneAt = calendar.Now;
         await db.SaveChangesAsync(cancellationToken);
         await audit.WriteAsync(me, "remediation.marked_done", "remediation", id, new { }, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         var row = await Rows(db).SingleAsync(r => r.Remediation.Id == id, cancellationToken);
-        return Results.Ok(RemediationView.From(row, DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime)));
+        return Results.Ok(RemediationView.From(row, calendar.Today));
     }
 
     private static IQueryable<RemediationRow> Rows(AppDbContext db) =>

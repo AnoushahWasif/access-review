@@ -19,6 +19,7 @@ A real deployment needs the same four pieces plus the things below.
 |------|-------------|------------|
 | Certificate | Self-signed from `scripts/dev-cert.sh` | A real one for the host name. Kestrel serves it directly, mounted as PEM files (`Kestrel__Certificates__Default__Path` and `KeyPath`), renewed before expiry. A TLS proxy in front would need forwarded headers first ([#12](https://github.com/AnoushahWasif/access-review/issues/12)) |
 | `App__PublicUrl` | `https://localhost:8443/` | The public `https://` address. Every invitation link is built from it, never from the request's Host header |
+| `App__TimeZone` | `America/New_York` | The organisation's IANA time zone, the same on web and worker. Due dates, leavers' end dates and "overdue" are dates there. Unset means UTC; anything that isn't an IANA id stops both at startup |
 | Database passwords | `.env` | A secret store, for example SSM Parameter Store SecureString, read into the environment at start. Never in the image or the repository |
 | Migrations | `migrate` on every `up` | `migrate` once per release, before the new web and worker start. The app role can't change the schema, so a missed migration fails loudly instead of half-applying |
 | First admin | `bootstrap-admin` | The same, once: `docker compose run --rm web bootstrap-admin --email you@company`. The link is single-use and valid for 24 hours. Admins must set up an authenticator app |

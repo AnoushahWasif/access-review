@@ -25,7 +25,7 @@ public sealed record EvidenceExport(EvidenceStatus Status, byte[] Zip, string Fi
 /// gone, the campaign's audit events, how fast each reviewer went, and a manifest with every
 /// file's SHA-256 and the audit head hash at export time (SR14, decision 9).
 /// </summary>
-public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, TimeProvider time)
+public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCalendar calendar)
 {
     public const string Items = "items.csv";
     public const string Remediations = "remediations.csv";
@@ -77,7 +77,7 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, TimePr
 
     private sealed record Data(
         Campaign Campaign, List<SystemLine> Systems, List<CampaignItem> Items, List<RemediationLine> Remediations,
-        List<AuditEvent> Events, Dictionary<Guid, string> Emails, DateOnly Today)
+        List<AuditEvent> Events, Dictionary<Guid, string> Emails, DateOnly Today, DateOnly? ClosedOn)
     {
         public string Who(Guid? id) =>
             id is null ? "" : Emails.TryGetValue(id.Value, out var email) ? email : id.Value.ToString("D", CultureInfo.InvariantCulture);
@@ -113,7 +113,7 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, TimePr
             .OrderBy(e => e.Seq).ToListAsync(cancellationToken);
         var emails = await db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.Email ?? "", cancellationToken);
         return new Data(campaign, systems, items, remediations, events, emails,
-            DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime));
+            calendar.Today, campaign.ClosedAt is { } closedAt ? calendar.DateOf(closedAt) : null);
     }
 
     private static byte[] ItemsCsv(Data data)
@@ -257,7 +257,7 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, TimePr
         Line("## Early or incomplete close");
         Line("");
         var notReviewed = data.Items.Count(i => i.Decision == CampaignItem.NotReviewed);
-        var closedOn = DateOnly.FromDateTime(c.ClosedAt!.Value.UtcDateTime);
+        var closedOn = data.ClosedOn!.Value;
         if (notReviewed == 0 && closedOn <= c.DueOn && c.CloseReason is null)
         {
             Line("No. Every item was decided and the campaign closed on or before its due date.");

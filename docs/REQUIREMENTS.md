@@ -140,7 +140,7 @@ Any cell starting with `=`, `+`, `-`, `@`, tab or carriage return is prefixed wi
 - Unicode in names, right-to-left text, very long names (cut at 256 characters on import, with a warning).
 - A CSV with a byte-order mark, Windows line endings, quoted commas or a trailing empty line. All accepted.
 - A CSV in another encoding (not valid UTF-8). Rejected with that reason.
-- Times: everything is stored in UTC. Due dates are calendar dates in the org's configured time zone.
+- Times: everything is stored in UTC. Due dates are calendar dates in the org's configured time zone (`App:TimeZone`, an IANA id; UTC when unset).
 
 ## Failure scenarios
 
