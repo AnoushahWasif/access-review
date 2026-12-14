@@ -216,8 +216,10 @@ public sealed class InvitationTests(PostgresFixture postgres)
         Assert.Equal(created.TargetId, accepted.TargetId);
         var newUserId = JsonDocument.Parse(accepted.Data).RootElement.GetProperty("userId").GetGuid();
         Assert.Equal(newUserId, accepted.ActorUserId);
-        Assert.Contains("dev@example.test", created.Data, StringComparison.Ordinal);
+        // The log can never be edited, so neither the token nor the email goes in it (#52).
+        Assert.Equal(Roles.Member, JsonDocument.Parse(created.Data).RootElement.GetProperty("role").GetString());
         Assert.All(events, e => Assert.DoesNotContain(token, e.Data, StringComparison.Ordinal));
+        Assert.All(events, e => Assert.DoesNotContain("dev@example.test", e.Data, StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
