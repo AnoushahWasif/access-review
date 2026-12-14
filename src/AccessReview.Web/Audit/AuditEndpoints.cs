@@ -11,6 +11,7 @@ internal static class AuditEndpoints
     private const int DefaultPageSize = 50;
     private const int MaxPageSize = 200;
     private const string UserTarget = "user";
+    private const string InvitationTarget = "invitation";
 
     /// <summary>The data fields that hold user ids, by action. Other fields are never looked up.</summary>
     private static readonly Dictionary<string, string[]> UserIdFields = new()
@@ -66,7 +67,11 @@ internal static class AuditEndpoints
             .OfType<Guid>().Distinct().ToList();
         var emails = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u.Email, cancellationToken);
-        return Results.Ok(page.Select(p => View(p.Event, p.Data, emails)));
+        var invitationIds = page.Where(p => p.Event.TargetType == InvitationTarget).Select(p => p.Event.TargetId)
+            .OfType<Guid>().Distinct().ToList();
+        var invited = await db.Invitations.AsNoTracking().Where(i => invitationIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, i => (string?)i.Email, cancellationToken);
+        return Results.Ok(page.Select(p => View(p.Event, p.Data, emails, invited)));
     }
 
     private static IEnumerable<(string Field, Guid Id)> DataUserIds(string action, JsonElement data)
@@ -97,15 +102,23 @@ internal static class AuditEndpoints
             report.Valid, report.Checked, report.HeadSeq, Convert.ToHexStringLower(report.HeadHash), report.BrokenAt));
     }
 
-    private static AuditEventView View(AuditEvent e, JsonElement data, Dictionary<Guid, string?> emails)
+    private static AuditEventView View(
+        AuditEvent e, JsonElement data, Dictionary<Guid, string?> emails, Dictionary<Guid, string?> invited)
     {
         var dataEmails = DataUserIds(e.Action, data)
             .Select(d => (d.Field, Email: Email(d.Id))).Where(d => d.Email is not null)
             .ToDictionary(d => d.Field, d => d.Email!);
         return new AuditEventView(e.Seq, e.Id, e.At, e.ActorUserId, Email(e.ActorUserId), e.Action, e.TargetType, e.TargetId,
-            e.TargetType == UserTarget ? Email(e.TargetId) : null, data, dataEmails, Convert.ToHexStringLower(e.Hash));
+            TargetEmail(), data, dataEmails, Convert.ToHexStringLower(e.Hash));
 
         string? Email(Guid? id) => id is { } known ? emails.GetValueOrDefault(known) : null;
+
+        string? TargetEmail() => e.TargetType switch
+        {
+            UserTarget => Email(e.TargetId),
+            InvitationTarget when e.TargetId is { } id => invited.GetValueOrDefault(id),
+            _ => null,
+        };
     }
 }
 
