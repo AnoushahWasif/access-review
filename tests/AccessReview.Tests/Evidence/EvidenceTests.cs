@@ -68,6 +68,38 @@ public sealed class EvidenceTests(PostgresFixture postgres)
 
     private static string Text(Dictionary<string, byte[]> files, string name) => Encoding.UTF8.GetString(files[name]);
 
+    private static IReadOnlyList<CsvRow> Table(Dictionary<string, byte[]> files, string name, params string[] columns)
+    {
+        using var stream = new MemoryStream(files[name][3..]);
+        var table = CsvReader.Read(stream, columns);
+        Assert.True(table.Ok);
+        return table.Rows;
+    }
+
+    [Fact]
+    public async Task EveryEmailComesWithTheIdTheAuditEventsUse()
+    {
+        await using var s = await CreateAsync(postgres);
+        await DecideAllAndCloseAsync(s);
+
+        var files = await ExportAsync(s.Admin, s);
+
+        // The email is the one at export time; the id is what the audit events name and never changes (#113).
+        var items = Table(files, EvidencePack.Items, "reviewer", "reviewer_id", "decided_by", "decided_by_id");
+        Assert.All(items, i => Assert.Equal(
+            ("lead@example.test", s.LeadId.ToString(), "lead@example.test", s.LeadId.ToString()),
+            (i["reviewer"], i["reviewer_id"], i["decided_by"], i["decided_by_id"])));
+        var remediations = Table(files, EvidencePack.Remediations, "owner", "owner_id");
+        Assert.Equal(2, remediations.Count);
+        Assert.All(remediations, r => Assert.Equal(("admin@example.test", s.AdminId.ToString()), (r["owner"], r["owner_id"])));
+        var decided = Text(files, EvidencePack.AuditEvents).Split('
+', StringSplitOptions.RemoveEmptyEntries)
+            .Select(line => JsonDocument.Parse(line).RootElement)
+            .Where(e => e.GetProperty("action").GetString() == "campaign_item.decided").ToList();
+        Assert.Equal(4, decided.Count);
+        Assert.All(decided, e => Assert.Equal(s.LeadId, e.GetProperty("actorUserId").GetGuid()));
+    }
+
     [Fact]
     public async Task ThePackHasEveryFileAndTheManifestHashesMatchThem()
     {
@@ -158,7 +190,7 @@ public sealed class EvidenceTests(PostgresFixture postgres)
         var files = await ExportAsync(s.Admin, s);
 
         var lead = Assert.Single(Rows(files, EvidencePack.Pace)).Split(',');
-        Assert.Equal(("lead@example.test", "30", "30"), (lead[0], lead[1], lead[5]));
+        Assert.Equal(("lead@example.test", s.LeadId.ToString(), "30", "30"), (lead[0], lead[1], lead[2], lead[6]));
     }
 
     [Fact]
@@ -179,7 +211,9 @@ public sealed class EvidenceTests(PostgresFixture postgres)
         var files = await ExportAsync(s.Admin, s);
 
         var row = Assert.Single(Rows(files, EvidencePack.Reassignments));
-        Assert.EndsWith($",{s.Plain},AWS,sam,ReadOnly,lead@example.test,other@example.test,admin@example.test,\"Lead, on leave\"", row, StringComparison.Ordinal);
+        Assert.EndsWith(
+            $",{s.Plain},AWS,sam,ReadOnly,lead@example.test,{s.LeadId},other@example.test,{s.OtherId},admin@example.test,{s.AdminId},\"Lead, on leave\"",
+            row, StringComparison.Ordinal);
         var summary = Text(files, EvidencePack.Summary);
         Assert.Contains("- 4 items were not reviewed.", summary, StringComparison.Ordinal);
         Assert.Contains("- Reason given: Auditor visit moved forward", summary, StringComparison.Ordinal);
