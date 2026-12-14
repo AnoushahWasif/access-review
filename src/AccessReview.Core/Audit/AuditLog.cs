@@ -26,6 +26,15 @@ public sealed partial class AuditLog(AppDbContext db, TimeProvider time)
             throw new ArgumentException("Target types look like 'user'.", nameof(targetType));
         }
         var canonical = AuditHash.CanonicalData(JsonSerializer.Serialize(data ?? new { }, DataJson));
+        using (var parsed = JsonDocument.Parse(canonical))
+        {
+            // The log can never be edited, so personal data put in it can never be erased (#52).
+            // Events name people by id; the audit page looks the email up when it's read.
+            if (HasEmailField(parsed.RootElement))
+            {
+                throw new ArgumentException("Audit data refers to people by id, never by email.", nameof(data));
+            }
+        }
         if (db.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(
@@ -54,6 +63,14 @@ public sealed partial class AuditLog(AppDbContext db, TimeProvider time)
         await db.SaveChangesAsync(cancellationToken);
         return e;
     }
+
+    private static bool HasEmailField(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject().Any(p =>
+            p.Name.Contains("email", StringComparison.OrdinalIgnoreCase) || HasEmailField(p.Value)),
+        JsonValueKind.Array => element.EnumerateArray().Any(HasEmailField),
+        _ => false,
+    };
 
     [GeneratedRegex(@"^[a-z][a-z0-9_.]{0,99}\z")]
     private static partial Regex ActionPattern();
