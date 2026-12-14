@@ -79,8 +79,14 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
         Campaign Campaign, List<SystemLine> Systems, List<CampaignItem> Items, List<RemediationLine> Remediations,
         List<AuditEvent> Events, Dictionary<Guid, string> Emails, DateOnly Today, DateOnly? ClosedOn)
     {
+        /// <summary>
+        /// The user's email when the pack was made. Every one comes with an id column too: the id
+        /// is what the audit events use, and it doesn't change if the email ever does (#113).
+        /// </summary>
         public string Who(Guid? id) =>
-            id is null ? "" : Emails.TryGetValue(id.Value, out var email) ? email : id.Value.ToString("D", CultureInfo.InvariantCulture);
+            id is null ? "" : Emails.TryGetValue(id.Value, out var email) ? email : Id(id);
+
+        public static string Id(Guid? id) => id?.ToString("D", CultureInfo.InvariantCulture) ?? "";
     }
 
     private async Task<Data> ReadAsync(Campaign campaign, CancellationToken cancellationToken)
@@ -120,12 +126,14 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
     {
         var table = new CsvTable(
             "item_id", "system", "account_login", "account_id", "person", "person_email", "department", "person_status",
-            "entitlement", "entitlement_name", "privileged", "hints", "reviewer", "decision", "reason", "decided_at", "decided_by");
+            "entitlement", "entitlement_name", "privileged", "hints", "reviewer", "reviewer_id", "decision", "reason", "decided_at",
+            "decided_by", "decided_by_id");
         foreach (var i in data.Items)
         {
             table.Add(i.Id, i.SystemName, i.AccountLogin, i.AccountExternalId, i.PersonDisplayName, i.PersonEmail,
                 i.PersonDepartment, i.PersonStatus, i.EntitlementKey, i.EntitlementDisplayName, i.Privileged,
-                string.Join(';', i.Hints), data.Who(i.ReviewerUserId), i.Decision, i.Reason, i.DecidedAt, data.Who(i.DecidedBy));
+                string.Join(';', i.Hints), data.Who(i.ReviewerUserId), Data.Id(i.ReviewerUserId), i.Decision, i.Reason, i.DecidedAt,
+                data.Who(i.DecidedBy), Data.Id(i.DecidedBy));
         }
         return table.ToBytes();
     }
@@ -133,11 +141,11 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
     private static byte[] RemediationsCsv(Data data)
     {
         var table = new CsvTable(
-            "remediation_id", "item_id", "system", "account_login", "entitlement", "status", "owner", "due_on", "overdue",
+            "remediation_id", "item_id", "system", "account_login", "entitlement", "status", "owner", "owner_id", "due_on", "overdue",
             "marked_done_at", "verified_at", "verified_by_sync_run", "sync_source", "sync_finished_at", "times_reopened");
         foreach (var r in data.Remediations)
         {
-            table.Add(r.Id, r.ItemId, r.System, r.Login, r.Entitlement, r.Status, data.Who(r.Owner), r.DueOn,
+            table.Add(r.Id, r.ItemId, r.System, r.Login, r.Entitlement, r.Status, data.Who(r.Owner), Data.Id(r.Owner), r.DueOn,
                 r.VerifiedAt is null && data.Today > r.DueOn, r.MarkedDoneAt, r.VerifiedAt, r.VerifiedBySyncId, r.SyncSource,
                 r.SyncFinishedAt, r.TimesReopened);
         }
@@ -147,14 +155,14 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
     private static byte[] PaceCsv(Data data)
     {
         var table = new CsvTable(
-            "reviewer", "decisions", "first_decision_at", "last_decision_at", "shortest_gap_seconds", "most_in_one_minute");
+            "reviewer", "reviewer_id", "decisions", "first_decision_at", "last_decision_at", "shortest_gap_seconds", "most_in_one_minute");
         var byReviewer = data.Events.Where(e => e.Action == "campaign_item.decided")
             .GroupBy(e => e.ActorUserId)
-            .Select(g => (Reviewer: data.Who(g.Key), Pace: ReviewerPace.From(g.Select(e => e.At))))
+            .Select(g => (Reviewer: data.Who(g.Key), Id: g.Key, Pace: ReviewerPace.From(g.Select(e => e.At))))
             .OrderByDescending(r => r.Pace.MostInOneMinute).ThenBy(r => r.Reviewer, StringComparer.Ordinal);
-        foreach (var (reviewer, pace) in byReviewer)
+        foreach (var (reviewer, id, pace) in byReviewer)
         {
-            table.Add(reviewer, pace.Decisions, pace.First, pace.Last,
+            table.Add(reviewer, Data.Id(id), pace.Decisions, pace.First, pace.Last,
                 pace.ShortestGap is { } gap ? (object?)Math.Round(gap.TotalSeconds, 3) : null, pace.MostInOneMinute);
         }
         return table.ToBytes();
@@ -163,15 +171,17 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
     private static byte[] ReassignmentsCsv(Data data)
     {
         var table = new CsvTable(
-            "at", "item_id", "system", "account_login", "entitlement", "from_reviewer", "to_reviewer", "by", "reason");
+            "at", "item_id", "system", "account_login", "entitlement", "from_reviewer", "from_reviewer_id", "to_reviewer",
+            "to_reviewer_id", "by", "by_id", "reason");
         var items = data.Items.ToDictionary(i => i.Id);
         foreach (var e in data.Events.Where(e => e.Action == "campaign_item.reassigned"))
         {
             using var json = JsonDocument.Parse(e.Data);
             var d = json.RootElement;
             var item = items[e.TargetId!.Value];
+            var (from, to) = (d.GetProperty("from").GetGuid(), d.GetProperty("to").GetGuid());
             table.Add(e.At, item.Id, item.SystemName, item.AccountLogin, item.EntitlementKey,
-                data.Who(d.GetProperty("from").GetGuid()), data.Who(d.GetProperty("to").GetGuid()), data.Who(e.ActorUserId),
+                data.Who(from), Data.Id(from), data.Who(to), Data.Id(to), data.Who(e.ActorUserId), Data.Id(e.ActorUserId),
                 d.GetProperty("reason").GetString());
         }
         return table.ToBytes();

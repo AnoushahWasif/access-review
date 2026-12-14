@@ -113,6 +113,8 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - a summary (Markdown)
 - `manifest.json` with the SHA-256 of every file plus the audit-chain head hash at export time
 
+People are shown by their email at export time, each with a user id column next to it (`reviewer_id`, `decided_by_id`, `owner_id`, and so on). The id is what the audit events use and it never changes, so a row can be matched to its events even if an email does.
+
 Any cell starting with `=`, `+`, `-`, `@`, tab or carriage return is prefixed with `'`, so a hostile account name can't become a spreadsheet formula.
 
 **R4. Verify the audit log.** As an Auditor, I run a check that recomputes the hash chain. It reports the first broken event, or "intact up to event N, head hash H".
