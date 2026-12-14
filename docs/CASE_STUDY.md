@@ -49,7 +49,6 @@ The synthetic company (120 people, 317 grants across 5 systems) seeds through th
 
 ## What's next
 
-- **Open decision:** whose email the evidence should show ([#113](https://github.com/AnoushahWasif/access-review/issues/113)).
 - **TOTP hardening:** encrypt the keys at rest, and refuse a reused code ([#29](https://github.com/AnoushahWasif/access-review/issues/29), [#31](https://github.com/AnoushahWasif/access-review/issues/31)).
 - **Performance:** measure it at 1,000 people.
 - **Deployment:** a hosted demo, once a deployment option is approved ([DEPLOYMENT.md](DEPLOYMENT.md)).
