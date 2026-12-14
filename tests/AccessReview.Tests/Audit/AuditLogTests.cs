@@ -80,6 +80,34 @@ public sealed class AuditLogTests(PostgresFixture postgres)
         Assert.Single(await ChainAsync(db));
     }
 
+    private static readonly object[] EmailData =
+    [
+        new { Email = "sam@example.test" },
+        new { invitee = new { contactEmail = "sam@example.test" } },
+        new { people = new[] { new { workEMAIL = "sam@example.test" } } },
+    ];
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AnEmailFieldAtAnyDepthIsRefusedAndNothingIsWritten(int which)
+    {
+        var data = EmailData[which];
+        var db = await NewDatabaseAsync();
+        await using var context = Context(db);
+        await using var transaction = await context.Database.BeginTransactionAsync(Ct);
+        var log = new AuditLog(context, TimeProvider.System);
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() => log.WriteAsync(null, "invitation.created", "invitation", null, data, Ct));
+        // An email typed into a free-text reason is the reviewer's words, not a copied field.
+        await log.WriteAsync(null, "campaign.closed", "campaign", null, new { reason = "Asked sam@example.test" }, Ct);
+        await transaction.CommitAsync(Ct);
+
+        Assert.Equal("data", error.ParamName);
+        Assert.Equal("campaign.closed", Assert.Single(await ChainAsync(db)).Action);
+    }
+
     [Fact]
     public async Task FiftyConcurrentWritersMakeOneUnbrokenChain()
     {

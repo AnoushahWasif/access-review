@@ -125,6 +125,27 @@ public sealed class AuditEndpointTests(PostgresFixture postgres)
         Assert.Equal(member.Id, body[0].GetProperty("data").GetProperty("from").GetGuid());
     }
 
+    [Fact]
+    public async Task AnInvitationIsNamedByTheInvitedEmailThoughTheLogDoesntHoldIt()
+    {
+        await using var app = await StartAsync(events: 0);
+        var (_, key) = await app.CreateUserAsync("admin@example.test", Roles.Admin, totp: true);
+        using var admin = app.Browser();
+        await admin.SignInAsync("admin@example.test", key);
+        using (var invite = await admin.PostJsonAsync("/api/v1/invitations",
+                   new { email = "new.hire@example.test", role = Roles.Member }, await admin.SignedInCsrfAsync()))
+        {
+            Assert.Equal(HttpStatusCode.Created, invite.StatusCode);
+        }
+        using var auditor = await AuditorAsync(app);
+
+        var (_, body) = await GetAsync(auditor, "/api/v1/audit-events?targetType=invitation");
+
+        var created = Assert.Single(body.EnumerateArray());
+        Assert.Equal("new.hire@example.test", created.GetProperty("targetEmail").GetString());
+        Assert.DoesNotContain("new.hire", created.GetProperty("data").GetRawText(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("limit=0")]
     [InlineData("limit=201")]
