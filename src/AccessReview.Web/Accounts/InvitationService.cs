@@ -31,9 +31,10 @@ internal sealed class InvitationService(
         };
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(cancellationToken);
-        // The email and role, never the token: the log is readable by auditors.
+        // Never the token, which auditors could read, nor the email, which the log could never
+        // erase (#52). The invitation row keeps the email and the audit page looks it up.
         await audit.WriteAsync(createdBy, "invitation.created", "invitation", invitation.Id,
-            new { invitation.Email, invitation.Role, invitation.ExpiresAt }, cancellationToken);
+            new { invitation.Role, invitation.ExpiresAt }, cancellationToken);
         // After '#': browsers don't send the fragment to the server, so the token stays out of
         // access logs, proxies and Referer headers. The page posts it in a request body instead.
         return new IssuedLink(settings.Value.Link($"accept#token={token}"), invitation.ExpiresAt);
