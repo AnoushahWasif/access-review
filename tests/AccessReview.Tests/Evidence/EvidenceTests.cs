@@ -92,8 +92,7 @@ public sealed class EvidenceTests(PostgresFixture postgres)
         var remediations = Table(files, EvidencePack.Remediations, "owner", "owner_id");
         Assert.Equal(2, remediations.Count);
         Assert.All(remediations, r => Assert.Equal(("admin@example.test", s.AdminId.ToString()), (r["owner"], r["owner_id"])));
-        var decided = Text(files, EvidencePack.AuditEvents).Split('
-', StringSplitOptions.RemoveEmptyEntries)
+        var decided = Text(files, EvidencePack.AuditEvents).Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => JsonDocument.Parse(line).RootElement)
             .Where(e => e.GetProperty("action").GetString() == "campaign_item.decided").ToList();
         Assert.Equal(4, decided.Count);
