@@ -24,7 +24,7 @@ RUN dotnet publish src/AccessReview.Web/AccessReview.Web.csproj -c Release --no-
  && dotnet publish src/AccessReview.Worker/AccessReview.Worker.csproj -c Release --no-restore -o /out/worker
 
 # Chiseled: no shell, no package manager, runs as the non-root "app" user.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:2721816bf06e13da5a162a9e3ee759ae475697f75730e25cca647976034896e0 AS web
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:b0d2fb5222beaf8dd6501192a8cafbef42a04fcfcc72602ecd4c4e756aacc2fb AS web
 WORKDIR /app
 # Chiseled images have no time zone database, and App:TimeZone needs one (#63). The SDK image's
 # copy is the same Ubuntu tzdata package, and it updates whenever the SDK image is bumped.
