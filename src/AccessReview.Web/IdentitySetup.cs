@@ -10,8 +10,11 @@ namespace AccessReview.Web;
 internal static class IdentitySetup
 {
     public static IServiceCollection AddAccessReviewIdentity(
-        this IServiceCollection services, Func<IServiceProvider, string?> appConnectionString)
+        this IServiceCollection services,
+        Func<IServiceProvider, string?> appConnectionString,
+        Func<IServiceProvider, string?> secondFactorKeyPath)
     {
+        services.AddSingleton(provider => SecondFactorSecrets.Load(secondFactorKeyPath(provider)));
         // Shared with the worker later, and kept in the database so restarts keep sessions valid.
         services.AddDataProtection()
             .SetApplicationName("access-review")
@@ -31,6 +34,8 @@ internal static class IdentitySetup
                 options.User.RequireUniqueEmail = true;
             })
             .AddEntityFrameworkStores<AppDbContext>()
+            // Registered after the EF store, so it's the one resolved (#29).
+            .AddUserStore<AppUserStore>()
             .AddPasswordValidator<PasswordRules>()
             .AddSignInManager<AppSignInManager>()
             .AddClaimsPrincipalFactory<AppClaimsFactory>()

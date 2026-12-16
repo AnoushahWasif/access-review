@@ -27,7 +27,8 @@ if (args is ["migrate"])
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddAccessReviewIdentity(
-    provider => provider.GetRequiredService<IConfiguration>().GetConnectionString("App"));
+    provider => provider.GetRequiredService<IConfiguration>().GetConnectionString("App"),
+    provider => provider.GetRequiredService<IOptions<AppSettings>>().Value.SecondFactorKeyPath);
 builder.Services.AddAccessReviewAuth();
 builder.Services.AddOptions<DatabaseSettings>()
     .Configure<IConfiguration>((settings, configuration) => settings.App = configuration.GetConnectionString("App"))
@@ -39,6 +40,8 @@ builder.Services.AddOptions<AppSettings>()
         "App:PublicUrl must be an absolute https URL with no query or fragment.")
     .Validate(settings => OrgCalendar.FindZone(settings.TimeZone) is not null,
         "App:TimeZone must be an IANA time zone id such as Europe/London, or unset for UTC.")
+    .Validate(settings => AppSettings.IsValidSecondFactorKey(settings.SecondFactorKeyPath),
+        "App:SecondFactorKeyPath must name a readable file holding 32 random bytes in base64 (scripts/dev-cert.sh writes one for local runs).")
     .ValidateOnStart();
 builder.Services.AddSingleton(provider => new OrgCalendar(
     OrgCalendar.FindZone(provider.GetRequiredService<IOptions<AppSettings>>().Value.TimeZone)!,

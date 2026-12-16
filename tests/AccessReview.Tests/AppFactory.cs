@@ -22,6 +22,7 @@ public sealed class AppFactory : WebApplicationFactory<Program>
         builder.UseWebRoot(TestWebRoot.Path);
         // Startup requires one; nothing these tests call opens a connection.
         builder.UseSetting("ConnectionStrings:App", "Host=unused.invalid;Database=unused");
+        builder.UseSetting("App:SecondFactorKeyPath", Auth.TestSecondFactorKey.KeyPath);
         builder.ConfigureServices(services =>
             services.AddSingleton<IStartupFilter>(new ThrowingPathFilter()));
     }

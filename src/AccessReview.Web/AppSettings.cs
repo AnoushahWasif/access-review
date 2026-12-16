@@ -11,6 +11,25 @@ internal sealed class AppSettings
     /// <summary>An IANA id such as "Asia/Karachi" for the organisation's calendar dates. Unset is UTC.</summary>
     public string? TimeZone { get; set; }
 
+    /// <summary>
+    /// A file holding the key that seals TOTP keys and hashes recovery codes (#29). It stays outside the database,
+    /// so a copy of the database alone doesn't give anyone a second factor. Losing it means everyone re-enrols.
+    /// </summary>
+    public string? SecondFactorKeyPath { get; set; }
+
+    public static bool IsValidSecondFactorKey(string? path)
+    {
+        try
+        {
+            Auth.SecondFactorSecrets.Load(path);
+            return true;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
     public Uri Link(string pathAndFragment) =>
         new($"{PublicUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/')}/{pathAndFragment}");
 

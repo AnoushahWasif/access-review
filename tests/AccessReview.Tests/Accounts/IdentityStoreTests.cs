@@ -19,7 +19,7 @@ public sealed class IdentityStoreTests(PostgresFixture postgres)
     // The same registration the web app uses, against the app role.
     private static ServiceProvider Services(TestDatabase db) =>
         new ServiceCollection().AddLogging()
-            .AddAccessReviewIdentity(_ => db.AppConnectionString)
+            .AddAccessReviewIdentity(_ => db.AppConnectionString, _ => Auth.TestSecondFactorKey.KeyPath)
             .BuildServiceProvider();
 
     [Fact]
