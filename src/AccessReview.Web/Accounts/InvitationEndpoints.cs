@@ -64,8 +64,10 @@ internal static class InvitationEndpoints
         var enrolment = Enrolments(dataProtection).Protect($"{invitation.Id:N}:{secret}", EnrolmentLifetime);
         var label = Uri.EscapeDataString($"Access Review:{invitation.Email}");
         var otpauth = $"otpauth://totp/{label}?secret={secret}&issuer=Access%20Review&digits=6&period=30";
+        var reset = invitation.UserId is not null;
         return Results.Ok(new InvitationPreview(
-            invitation.Email, invitation.Role, TotpRequired: invitation.Role == Roles.Admin, secret, otpauth, enrolment));
+            invitation.Email, invitation.Role, TotpRequired: reset || invitation.Role == Roles.Admin, secret, otpauth,
+            enrolment, reset));
     }
 
     private static async Task<IResult> AcceptAsync(
@@ -76,6 +78,11 @@ internal static class InvitationEndpoints
         if (invitation is null)
         {
             return NotUsable();
+        }
+        if (invitation.UserId is { } userId)
+        {
+            return await AcceptResetAsync(
+                invitation, userId, request, invitations, users, store, db, dataProtection, audit, cancellationToken);
         }
 
         string? secret = null;
@@ -127,6 +134,62 @@ internal static class InvitationEndpoints
         return Results.Created((string?)null, new SignInStatus("account_created"));
     }
 
+    /// <summary>
+    /// A TOTP reset link (#184) enrols a new app on an existing account. The link alone isn't
+    /// enough: whoever opens it must also know the account's password.
+    /// </summary>
+    private static async Task<IResult> AcceptResetAsync(
+        Invitation invitation, Guid userId, AcceptRequest request, InvitationService invitations,
+        UserManager<AppUser> users, IUserStore<AppUser> store, AppDbContext db, IDataProtectionProvider dataProtection,
+        AuditLog audit, CancellationToken cancellationToken)
+    {
+        var secret = OpenEnrolment(dataProtection, request.Enrolment, invitation.Id);
+        if (secret is null || string.IsNullOrWhiteSpace(request.Code))
+        {
+            return Invalid("code", "Scan the code again and enter the 6 digits your app shows.");
+        }
+        var user = await users.FindByIdAsync(userId.ToString());
+        if (user is null || user.DisabledAt is not null)
+        {
+            return NotUsable();
+        }
+
+        // Checked before the transaction, so a wrong guess still counts towards lockout.
+        if (string.IsNullOrEmpty(request.Password) || request.Password.Length > PasswordRules.MaxLength
+            || await users.IsLockedOutAsync(user) || !await users.CheckPasswordAsync(user, request.Password))
+        {
+            if (!await users.IsLockedOutAsync(user))
+            {
+                await users.AccessFailedAsync(user);
+            }
+            return Invalid("password", "That isn't this account's password, or the account is locked for now.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await invitations.ClaimAsync(invitation.Id, cancellationToken))
+        {
+            return NotUsable();
+        }
+        await ((IUserAuthenticatorKeyStore<AppUser>)store).SetAuthenticatorKeyAsync(user, secret, cancellationToken);
+        await users.UpdateAsync(user);
+        var code = request.Code.Replace(" ", "", StringComparison.Ordinal);
+        if (!await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, code))
+        {
+            return Invalid("code", "That code didn't match. Check the time on your phone and try the next code.");
+        }
+        var enabled = await users.SetTwoFactorEnabledAsync(user, true);
+        if (!enabled.Succeeded)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "The account changed while you were enrolling", detail: "Try the link again.");
+        }
+        await users.ResetAccessFailedCountAsync(user);
+
+        await audit.WriteAsync(user.Id, "user.totp_enrolled", "user", user.Id, null, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new SignInStatus("totp_enrolled"));
+    }
+
     private static string? OpenEnrolment(IDataProtectionProvider dataProtection, string? enrolment, Guid invitationId)
     {
         if (string.IsNullOrEmpty(enrolment))
@@ -165,6 +228,6 @@ internal sealed record InvitationLink(Uri Link, DateTimeOffset ExpiresAt);
 internal sealed record TokenRequest(string? Token);
 
 internal sealed record InvitationPreview(
-    string Email, string Role, bool TotpRequired, string TotpSecret, string TotpUri, string Enrolment);
+    string Email, string Role, bool TotpRequired, string TotpSecret, string TotpUri, string Enrolment, bool Reset);
 
 internal sealed record AcceptRequest(string? Token, string? Password, string? Enrolment, string? Code);

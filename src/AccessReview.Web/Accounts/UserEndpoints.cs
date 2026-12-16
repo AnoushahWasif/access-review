@@ -20,6 +20,7 @@ internal static class UserEndpoints
         var users = app.MapGroup("/api/v1/users").RequireAuthorization(Policies.Admin);
         users.MapGet("", ListAsync);
         users.MapPatch("/{id:guid}", ChangeAsync);
+        users.MapPost("/{id:guid}/totp-reset", ResetTotpAsync);
         return users;
     }
 
@@ -49,14 +50,9 @@ internal static class UserEndpoints
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        // Two admins disabling each other at the same moment would otherwise both succeed.
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215315)", cancellationToken);
-
-        // The session's role claim can be up to a minute old; the database says what's true now.
-        var actor = await db.Users.AsNoTracking().SingleAsync(u => u.Id == actorId, cancellationToken);
-        if (actor is not { Role: Roles.Admin, DisabledAt: null })
+        if (await LockAndCheckActorAsync(db, actorId, cancellationToken) is { } refused)
         {
-            return Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "You're no longer an active admin");
+            return refused;
         }
 
         var user = await users.FindByIdAsync(id.ToString());
@@ -106,6 +102,56 @@ internal static class UserEndpoints
         }
         await transaction.CommitAsync(cancellationToken);
         return Results.Ok(View(user));
+    }
+
+    /// <summary>
+    /// For a user who lost their authenticator (#184). Their sessions end, they can't use the
+    /// old app or recovery codes again, and the link lets them enrol a new app with their password.
+    /// </summary>
+    private static async Task<IResult> ResetTotpAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users, TotpResetService resets,
+        CancellationToken cancellationToken)
+    {
+        var actorId = Guid.Parse(users.GetUserId(principal)!);
+        if (id == actorId)
+        {
+            return Conflict("You can't reset your own authenticator",
+                "Ask another admin. If no admin can sign in, run reset-totp on the server.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (await LockAndCheckActorAsync(db, actorId, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+        var user = await users.FindByIdAsync(id.ToString());
+        if (user is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such user");
+        }
+
+        var issued = await resets.ResetAsync(user, actorId, cancellationToken);
+        if (issued is null)
+        {
+            return Conflict("The user changed while you were resetting them", "Reload and try again.");
+        }
+        await transaction.CommitAsync(cancellationToken);
+        // Shown once, like an invitation: only the token's hash is kept.
+        return Results.Ok(new InvitationLink(issued.Link, issued.ExpiresAt));
+    }
+
+    /// <summary>Takes the user-changes lock, then refuses an actor who is no longer an active admin.</summary>
+    private static async Task<IResult?> LockAndCheckActorAsync(
+        AppDbContext db, Guid actorId, CancellationToken cancellationToken)
+    {
+        // Two admins disabling each other at the same moment would otherwise both succeed.
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215315)", cancellationToken);
+
+        // The session's role claim can be up to a minute old; the database says what's true now.
+        var actor = await db.Users.AsNoTracking().SingleAsync(u => u.Id == actorId, cancellationToken);
+        return actor is { Role: Roles.Admin, DisabledAt: null }
+            ? null
+            : Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "You're no longer an active admin");
     }
 
     private static UserView View(AppUser u) => new(u.Id, u.Email!, u.Role, u.TwoFactorEnabled, u.DisabledAt, u.CreatedAt);

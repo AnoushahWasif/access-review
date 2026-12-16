@@ -14,6 +14,8 @@ public sealed class Invitation
     public DateTimeOffset ExpiresAt { get; set; }
     public DateTimeOffset? UsedAt { get; set; }
     public Guid? CreatedBy { get; set; }
+    /// <summary>Set on a TOTP reset link: the existing account it re-enrols.</summary>
+    public Guid? UserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
