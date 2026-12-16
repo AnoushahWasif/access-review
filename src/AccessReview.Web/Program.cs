@@ -58,6 +58,10 @@ if (args is ["bootstrap-admin", ..])
 {
     return await BootstrapAdminCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
 }
+if (args is ["reset-totp", ..])
+{
+    return await ResetTotpCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+}
 
 app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment())
