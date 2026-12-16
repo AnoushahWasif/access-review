@@ -1,5 +1,5 @@
 # Local stack: postgres, a one-off migrate, the web app and the worker.
-#   scripts/dev-cert.sh            # once: a localhost certificate in .certs/
+#   scripts/dev-cert.sh            # once: a localhost certificate and the second-factor key in .certs/
 #   cp .env.example .env           # then fill in the three passwords
 #   docker compose up --build
 # The app is then at https://localhost:8443 (self-signed, so the browser warns once).
@@ -47,6 +47,7 @@ services:
       App__TimeZone: &time-zone America/New_York
       Kestrel__Certificates__Default__Path: /certs/localhost.crt
       Kestrel__Certificates__Default__KeyPath: /certs/localhost.key
+      App__SecondFactorKeyPath: /certs/second-factor.key
     volumes:
       - ./.certs:/certs:ro
     ports:
