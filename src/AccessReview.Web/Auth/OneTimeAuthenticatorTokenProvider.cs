@@ -17,7 +17,7 @@ internal sealed class OneTimeAuthenticatorTokenProvider(TimeProvider timeProvide
 {
     // Identity keeps the authenticator key and recovery codes under this login provider in user_tokens.
     private const string TokenLoginProvider = "[AspNetUserStore]";
-    private const string LastStepTokenName = "LastAuthenticatorStep";
+    internal const string LastStepTokenName = "LastAuthenticatorStep";
     private const int StepSeconds = 30;
     private const int DriftSteps = 2;
 

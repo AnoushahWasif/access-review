@@ -19,9 +19,12 @@ internal sealed class TotpResetService(UserManager<AppUser> users, InvitationSer
             user, AppUserStore.TokenLoginProvider, AppUserStore.AuthenticatorKeyName);
         var removedCodes = await users.RemoveAuthenticationTokenAsync(
             user, AppUserStore.TokenLoginProvider, AppUserStore.RecoveryCodesName);
+        // The used-step marker belongs to the old key; codes from the new one start fresh.
+        var removedStep = await users.RemoveAuthenticationTokenAsync(
+            user, AppUserStore.TokenLoginProvider, OneTimeAuthenticatorTokenProvider.LastStepTokenName);
         // Also gives them a new security stamp, so their sessions end at the next stamp check.
         var turnedOff = await users.SetTwoFactorEnabledAsync(user, false);
-        if (!removedKey.Succeeded || !removedCodes.Succeeded || !turnedOff.Succeeded)
+        if (!removedKey.Succeeded || !removedCodes.Succeeded || !removedStep.Succeeded || !turnedOff.Succeeded)
         {
             return null;
         }
