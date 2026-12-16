@@ -12,9 +12,9 @@ internal sealed class AppUserStore(AppDbContext context, SecondFactorSecrets sec
     : UserOnlyStore<AppUser, AppDbContext, Guid>(context, describer)
 {
     // The names Identity's own store uses, so the rows stay where Identity expects them.
-    private const string TokenLoginProvider = "[AspNetUserStore]";
-    private const string AuthenticatorKeyName = "AuthenticatorKey";
-    private const string RecoveryCodesName = "RecoveryCodes";
+    internal const string TokenLoginProvider = "[AspNetUserStore]";
+    internal const string AuthenticatorKeyName = "AuthenticatorKey";
+    internal const string RecoveryCodesName = "RecoveryCodes";
 
     public override Task SetAuthenticatorKeyAsync(AppUser user, string key, CancellationToken cancellationToken)
     {

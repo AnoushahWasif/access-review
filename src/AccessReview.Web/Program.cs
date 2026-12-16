@@ -47,6 +47,7 @@ builder.Services.AddSingleton(provider => new OrgCalendar(
     OrgCalendar.FindZone(provider.GetRequiredService<IOptions<AppSettings>>().Value.TimeZone)!,
     provider.GetRequiredService<TimeProvider>()));
 builder.Services.AddScoped<InvitationService>();
+builder.Services.AddScoped<TotpResetService>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<JobQueue>();
 builder.Services.AddSpaHosting();
