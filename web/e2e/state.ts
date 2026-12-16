@@ -6,6 +6,8 @@ export interface E2EState {
   password: string;
   adminEmail: string;
   adminTotpSecret: string;
+  /** The TOTP step seeding last signed the admin in with; the next sign-in needs a later one (#31). */
+  adminTotpStep: number;
   auditorEmail: string;
   reviewer: string;
   /** Names of the reviewer's direct reports: the only people whose items they should see. */

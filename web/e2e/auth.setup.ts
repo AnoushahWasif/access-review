@@ -14,7 +14,7 @@ setup('a reviewer signs in with a password', async ({ page }) => {
 
 setup('an admin must give a TOTP code after the password', async ({ page }) => {
   const state = readState();
-  await signIn(page, state.adminEmail, state.password, state.adminTotpSecret);
+  await signIn(page, state.adminEmail, state.password, { secret: state.adminTotpSecret, usedStep: state.adminTotpStep });
   await expect(page.getByRole('link', { name: 'Systems' })).toBeVisible();
   await page.context().storageState({ path: storageFor('admin') });
 });
