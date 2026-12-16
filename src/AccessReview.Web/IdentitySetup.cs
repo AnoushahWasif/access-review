@@ -3,6 +3,7 @@ using AccessReview.Core.Database;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace AccessReview.Web;
 
@@ -15,6 +16,8 @@ internal static class IdentitySetup
         services.AddDataProtection()
             .SetApplicationName("access-review")
             .PersistKeysToDbContext<AppDbContext>();
+        // The authenticator provider reads the clock; tests swap in their own.
+        services.TryAddSingleton(TimeProvider.System);
         services.AddDbContext<AppDbContext>((provider, options) =>
             AppDbContext.Configure(options, appConnectionString(provider)));
 
@@ -31,7 +34,9 @@ internal static class IdentitySetup
             .AddPasswordValidator<PasswordRules>()
             .AddSignInManager<AppSignInManager>()
             .AddClaimsPrincipalFactory<AppClaimsFactory>()
-            .AddDefaultTokenProviders();
+            .AddDefaultTokenProviders()
+            // Replaces the default authenticator provider under the same name, for sign-in and enrolment (#31).
+            .AddTokenProvider<OneTimeAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider);
         return services;
     }
 }

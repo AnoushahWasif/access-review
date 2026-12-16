@@ -113,9 +113,7 @@ From CI, 11 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 
 ## Limitations
 
-- **TOTP:**
-  - A code can be used twice within its 30-second window ([#31](https://github.com/AnoushahWasif/access-review/issues/31)).
-  - TOTP keys and recovery codes are stored unencrypted ([#29](https://github.com/AnoushahWasif/access-review/issues/29)).
+- **TOTP keys and recovery codes are stored unencrypted** ([#29](https://github.com/AnoushahWasif/access-review/issues/29)).
 - **GitHub's member API gives no email or last sign-in.** So GitHub accounts are linked to people by hand ([#82](https://github.com/AnoushahWasif/access-review/issues/82)), and they never get the dormant hint.
 - **Not built:** email reminders, single sign-on with the company's identity provider, and two-person approval for sensitive admin actions ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#3](https://github.com/AnoushahWasif/access-review/issues/3)).
 - **Testing and deployment:**

@@ -41,6 +41,7 @@ export default async function globalSetup() {
     password,
     adminEmail: loaded.adminEmail,
     adminTotpSecret: loaded.adminTotpSecret,
+    adminTotpStep: loaded.adminTotpStep,
     auditorEmail,
     reviewer: org.reviewer,
     reviewerTeam: org.people.filter((p) => p.managerId === reviewer?.employeeId).map((p) => p.name),

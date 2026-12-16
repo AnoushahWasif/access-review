@@ -43,15 +43,15 @@ public sealed class InvitationTests(PostgresFixture postgres)
         await browser.PostJsonAsync("/api/v1/invitations/accept", new { token, password, enrolment, code }, await browser.CsrfAsync());
 
     /// <summary>Preview, then accept with a code from the secret the server picked, like the setup page will.</summary>
-    private static async Task<(HttpResponseMessage Response, string Secret)> AcceptWithTotpAsync(
+    private static async Task<(HttpResponseMessage Response, string Secret, string Code)> AcceptWithTotpAsync(
         HttpClient browser, string token, string password = Password)
     {
         using var preview = await PreviewAsync(browser, token);
         var body = await preview.JsonAsync();
         var secret = body.GetProperty("totpSecret").GetString()!;
-        var response = await AcceptAsync(browser, token, password,
-            body.GetProperty("enrolment").GetString(), Totp.Code(secret, DateTimeOffset.UtcNow));
-        return (response, secret);
+        var code = Totp.Code(secret, DateTimeOffset.UtcNow);
+        var response = await AcceptAsync(browser, token, password, body.GetProperty("enrolment").GetString(), code);
+        return (response, secret, code);
     }
 
     private static async Task<HttpClient> SignedInAdminAsync(AuthTestApp app, string email = "admin@example.test")
@@ -89,7 +89,7 @@ public sealed class InvitationTests(PostgresFixture postgres)
             Assert.Equal("first@example.test", body.GetProperty("email").GetString());
             Assert.True(body.GetProperty("totpRequired").GetBoolean());
         }
-        var (accepted, secret) = await AcceptWithTotpAsync(browser, TokenFrom(output));
+        var (accepted, secret, enrolledWith) = await AcceptWithTotpAsync(browser, TokenFrom(output));
         using (accepted)
         {
             Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
@@ -99,8 +99,14 @@ public sealed class InvitationTests(PostgresFixture postgres)
         {
             Assert.Equal("totp_required", (await login.JsonAsync()).GetProperty("status").GetString());
         }
+        // The code that enrolled the app is used up (#31); the app's next code signs in.
+        using (var reused = await browser.PostJsonAsync("/api/v1/auth/totp",
+                   new { code = enrolledWith }, await browser.CsrfAsync()))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, reused.StatusCode);
+        }
         using (var totp = await browser.PostJsonAsync("/api/v1/auth/totp",
-                   new { code = Totp.Code(secret, DateTimeOffset.UtcNow) }, await browser.CsrfAsync()))
+                   new { code = Totp.Code(secret, DateTimeOffset.UtcNow.AddSeconds(30)) }, await browser.CsrfAsync()))
         {
             Assert.Equal(HttpStatusCode.OK, totp.StatusCode);
         }
@@ -162,7 +168,7 @@ public sealed class InvitationTests(PostgresFixture postgres)
             Assert.Equal(HttpStatusCode.BadRequest, wrongCode.StatusCode);
         }
 
-        var (accepted, _) = await AcceptWithTotpAsync(browser, token);
+        var (accepted, _, _) = await AcceptWithTotpAsync(browser, token);
         using (accepted)
         {
             Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);

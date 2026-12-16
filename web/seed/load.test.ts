@@ -3,7 +3,7 @@ import { vi } from 'vitest';
 import { generateOrg } from './generate.ts';
 import { loadOrg, tokenOf } from './load.ts';
 import { ApiFailure, Session } from './session.ts';
-import { base32Decode, totp } from './totp.ts';
+import { base32Decode, nextTotp, totp, totpStep } from './totp.ts';
 
 /** Base32 for test keys, so no key-shaped literal sits in the source for secret scanners to flag. */
 function base32(bytes: Buffer): string {
@@ -23,6 +23,36 @@ test('TOTP matches the RFC 6238 SHA-1 test vectors', () => {
   expect(totp(secret, new Date(2_000_000_000_000))).toBe('279037');
   expect(base32Decode('gezd gnbv').toString()).toBe('12345');
   expect(() => base32Decode('not base32!')).toThrow('Not a base32 key.');
+});
+
+test('the next code waits for a step after the used one, and not when one has already started', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(1_000_000 * 30_000 + 12_000));
+    const waits: number[] = [];
+    const sleep = (ms: number) => {
+      waits.push(ms);
+      vi.setSystemTime(Date.now() + ms);
+      return Promise.resolve();
+    };
+
+    const fresh = await nextTotp(rfcKey, 1_000_000, sleep);
+    expect(fresh.step).toBe(1_000_001);
+    expect(fresh.code).toBe(totp(rfcKey, new Date(1_000_001 * 30_000)));
+    expect(waits).toEqual([18_050]);
+
+    // Used a step ahead, as the seed does: two steps to wait for.
+    vi.setSystemTime(new Date(1_000_000 * 30_000 + 12_000));
+    waits.length = 0;
+    expect((await nextTotp(rfcKey, 1_000_001, sleep)).step).toBe(1_000_002);
+    expect(waits).toEqual([48_050]);
+
+    waits.length = 0;
+    expect((await nextTotp(rfcKey, 999_999, sleep)).step).toBe(1_000_002);
+    expect(waits).toEqual([]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test('the token is read from after the # of a link', () => {
@@ -144,6 +174,7 @@ test('loading goes through the API in order: admin, invitations, people, systems
     'POST /campaigns/c1/activate': () => ({ status: 200, body: {} }),
   });
 
+  const before = totpStep();
   const loaded = await loadOrg({
     baseUrl: 'https://app.test',
     setupLink: 'https://app.test/accept#token=setup',
@@ -156,9 +187,13 @@ test('loading goes through the API in order: admin, invitations, people, systems
   expect(loaded).toEqual({
     adminEmail: 'boss@example.test',
     adminTotpSecret: rfcKey,
+    adminTotpStep: expect.any(Number) as number,
     systemIds: ['s1', 's2', 's3', 's4', 's5'],
     campaignId: 'c1',
   });
+  // The admin signed in a step after enrolling, and that's the step handed on, so the next sign-in waits past it.
+  expect(loaded.adminTotpStep).toBeGreaterThan(before);
+  expect(seen.find((c) => c.path === '/auth/totp')?.body).toEqual({ code: totp(rfcKey, new Date(loaded.adminTotpStep * 30_000)) });
   const accepts = seen.filter((c) => c.path === '/invitations/accept').map((c) => c.body as Record<string, string>);
   expect(accepts[0]).toMatchObject({ token: 'setup', enrolment: 'sealed', code: expect.stringMatching(/^\d{6}$/) as string });
   // Everyone but the admin, each with their own token and no TOTP.

@@ -1,12 +1,18 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, type Page } from '@playwright/test';
-import { totp } from '../seed/totp.ts';
+import { nextTotp } from '../seed/totp.ts';
+
+/** An authenticator key, and the last 30-second step whose code was used with it. */
+export interface Authenticator {
+  secret: string;
+  usedStep: number;
+}
 
 /**
  * Signs in through the real form. Seeding uses most of the 10-a-minute sign-in allowance, so a
  * "too many attempts" answer is waited out rather than failed.
  */
-export async function signIn(page: Page, email: string, password: string, totpSecret?: string) {
+export async function signIn(page: Page, email: string, password: string, authenticator?: Authenticator) {
   for (let attempt = 1; ; attempt++) {
     await page.goto('/sign-in');
     await page.getByLabel('Email').fill(email);
@@ -24,11 +30,12 @@ export async function signIn(page: Page, email: string, password: string, totpSe
       continue;
     }
     if (outcome === 'totp') {
-      if (!totpSecret) {
+      if (!authenticator) {
         throw new Error(`${email} asked for a TOTP code.`);
       }
-      // Seeding used the codes for the minute it ran in; #31 means reuse is accepted anyway.
-      await page.getByLabel('6-digit code from your authenticator app').fill(totp(totpSecret));
+      // A used code is refused (#31), so this can wait up to a minute for a newer one.
+      const { code } = await nextTotp(authenticator.secret, authenticator.usedStep);
+      await page.getByLabel('6-digit code from your authenticator app').fill(code);
       await page.getByRole('button', { name: 'Continue' }).click();
     }
     // Every signed-in page has this; where it lands depends on the role.

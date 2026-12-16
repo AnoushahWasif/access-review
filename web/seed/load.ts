@@ -1,6 +1,6 @@
 import { grantsCsv, peopleCsv, type SyntheticOrg } from './generate.ts';
 import { Session } from './session.ts';
-import { totp } from './totp.ts';
+import { totp, totpStep } from './totp.ts';
 
 export interface LoadOptions {
   baseUrl: string;
@@ -20,6 +20,8 @@ export interface Loaded {
   adminEmail: string;
   /** The admin's authenticator key: without it nobody can sign in as the admin. */
   adminTotpSecret: string;
+  /** The last TOTP step the admin signed in with; the server refuses that step's code and older ones. */
+  adminTotpStep: number;
   systemIds: string[];
   campaignId: string | null;
 }
@@ -85,8 +87,14 @@ export async function loadOrg(options: LoadOptions): Promise<Loaded> {
   });
   await anonymous.post('/invitations/accept', { token: setupToken, password, enrolment: preview.enrolment, code: totp(preview.totpSecret) });
   const admin = new Session(baseUrl, sessionOptions);
-  // The next 30-second step's code: the server accepts it, and it isn't the code just used to enrol.
-  await admin.signIn(preview.email, password, () => totp(preview.totpSecret, new Date(Date.now() + 30_000)));
+  // The next 30-second step's code: the server accepts it, and it isn't the code just used to enrol, which the
+  // server won't take twice (#31). The step is kept so whoever signs in next waits for a newer one.
+  let adminTotpStep = 0;
+  await admin.signIn(preview.email, password, () => {
+    const at = new Date(Date.now() + 30_000);
+    adminTotpStep = totpStep(at);
+    return totp(preview.totpSecret, at);
+  });
   log(`Admin ${preview.email} created and signed in.`);
 
   // 2. Everyone else gets an invitation and accepts it, as a person would.
@@ -131,5 +139,5 @@ export async function loadOrg(options: LoadOptions): Promise<Loaded> {
     log(`Campaign "${options.campaign.name}" is active.`);
   }
 
-  return { adminEmail: preview.email, adminTotpSecret: preview.totpSecret, systemIds, campaignId };
+  return { adminEmail: preview.email, adminTotpSecret: preview.totpSecret, adminTotpStep, systemIds, campaignId };
 }
