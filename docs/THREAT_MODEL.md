@@ -49,6 +49,7 @@ flowchart LR
 | S2 | Stolen session cookie | TB1 | `HttpOnly`, `Secure`, `SameSite=Strict`, `__Host-` prefix, 30-minute idle and 8-hour absolute timeout, CSP to reduce XSS | SR3, SR9 |
 | S3 | A reused or forwarded invitation link | TB1 | Single use, 72 hours, hashed at rest, bound to the invited email | SR4 |
 | S4 | First-visitor-becomes-admin on a fresh install | Setup | No web setup. `bootstrap-admin` from the command line, only when there are no users | SR5 |
+| S5 | A TOTP reset link taken over by someone else, or an Admin resetting a colleague to get in as them | TB1 | The link alone enrols nothing: it also needs the account's password. Single use, 24 hours, audited with the Admin who reset it. A newer reset revokes the older link | SR19 |
 | T1 | Changing decisions after close | TB4 | Service check plus a database trigger, and all changes logged | SR10 |
 | T2 | Rewriting history in the audit log | TB4 | Hash chain, app role without UPDATE or DELETE, head hash in every evidence export. **Residual:** the database owner can rewrite the whole chain. External anchoring is planned | SR11 |
 | T3 | Cross-site request forgery: a page on another site makes the browser submit a decision | TB1 | `SameSite=Strict` and an anti-forgery header required on every unsafe method | SR3 |
@@ -91,8 +92,9 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 | SR14 | Exports neutralise formula-leading cells. The evidence manifest has a SHA-256 per file and the audit head hash |
 | SR15 | Secrets never appear in logs, problem details or API responses. Planted-secret log test |
 | SR16 | The GitHub App asks only for read permissions. The private key is read from a file |
-| SR17 | TOTP keys are sealed (AES-GCM) and recovery codes kept as HMACs, both bound to the user, with a key read from a file outside the database (#29). A user with TOTP on always gets the TOTP step, even if their key can't be read |
 | SR17 | Containers run as non-root with a read-only filesystem, base images pinned by digest. CI runs Gitleaks, Semgrep, Trivy, and dependency audits (`dotnet list package --vulnerable`, `npm audit` for the web app) |
+| SR18 | TOTP keys are sealed (AES-GCM) and recovery codes kept as HMACs, both bound to the user, with a key read from a file outside the database (#29). A user with TOTP on always gets the TOTP step, even if their key can't be read |
+| SR19 | TOTP reset (#184): Admin only, never on yourself, audited, ends the user's sessions and deletes their key and recovery codes. The reset link is single use, valid 24 hours, hashed at rest, replaces any earlier one, and also needs the account's password, with wrong ones counting towards lockout. `reset-totp` on the server does the same when no Admin can sign in |
 
 ## Known limits
 
