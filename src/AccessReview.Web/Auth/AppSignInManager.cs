@@ -35,6 +35,12 @@ internal sealed class AppSignInManager(
         return await base.CanSignInAsync(user);
     }
 
+    // Identity asks for the second step only if the user also has a usable provider. A key that no longer decrypts
+    // (a lost or replaced key file, a row changed in the database) would then mean password-only sign-in. With
+    // two-factor on, the TOTP step is always asked for, and it fails instead (#29).
+    public override async Task<bool> IsTwoFactorEnabledAsync(AppUser user) =>
+        UserManager.SupportsUserTwoFactor && await UserManager.GetTwoFactorEnabledAsync(user);
+
     // Runs on every security stamp check (each minute): a disabled user's live session ends here.
     public override async Task<AppUser?> ValidateSecurityStampAsync(ClaimsPrincipal? principal)
     {

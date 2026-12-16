@@ -91,6 +91,7 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 | SR14 | Exports neutralise formula-leading cells. The evidence manifest has a SHA-256 per file and the audit head hash |
 | SR15 | Secrets never appear in logs, problem details or API responses. Planted-secret log test |
 | SR16 | The GitHub App asks only for read permissions. The private key is read from a file |
+| SR17 | TOTP keys are sealed (AES-GCM) and recovery codes kept as HMACs, both bound to the user, with a key read from a file outside the database (#29). A user with TOTP on always gets the TOTP step, even if their key can't be read |
 | SR17 | Containers run as non-root with a read-only filesystem, base images pinned by digest. CI runs Gitleaks, Semgrep, Trivy, and dependency audits (`dotnet list package --vulnerable`, `npm audit` for the web app) |
 
 ## Known limits

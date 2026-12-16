@@ -113,7 +113,7 @@ From CI, 11 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 
 ## Limitations
 
-- **TOTP keys and recovery codes are stored unencrypted** ([#29](https://github.com/AnoushahWasif/access-review/issues/29)).
+- **The second-factor key can't be rotated, and there's no TOTP reset.** TOTP keys are sealed with a key file kept outside the database ([#29](https://github.com/AnoushahWasif/access-review/issues/29)); losing that file locks out every TOTP user until the database is fixed by hand.
 - **GitHub's member API gives no email or last sign-in.** So GitHub accounts are linked to people by hand ([#82](https://github.com/AnoushahWasif/access-review/issues/82)), and they never get the dormant hint.
 - **Not built:** email reminders, single sign-on with the company's identity provider, and two-person approval for sensitive admin actions ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#3](https://github.com/AnoushahWasif/access-review/issues/3)).
 - **Testing and deployment:**
