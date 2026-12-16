@@ -37,7 +37,7 @@ EXPOSE 8443
 USER app
 ENTRYPOINT ["dotnet", "AccessReview.Web.dll"]
 
-FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled@sha256:d48976a2bf145ee021de64e30f7db1a5d5a066f696382b0d35bf79f57e3b8485 AS worker
+FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled@sha256:4b36d20ce5c8478d4510d9c122decdbc449b9265784cf0c5d2f7955aefead3d0 AS worker
 WORKDIR /app
 COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=build /out/worker ./
