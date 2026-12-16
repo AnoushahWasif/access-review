@@ -31,7 +31,9 @@ internal static class IdentitySetup
             .AddPasswordValidator<PasswordRules>()
             .AddSignInManager<AppSignInManager>()
             .AddClaimsPrincipalFactory<AppClaimsFactory>()
-            .AddDefaultTokenProviders();
+            .AddDefaultTokenProviders()
+            // Replaces the default authenticator provider under the same name, for sign-in and enrolment (#31).
+            .AddTokenProvider<OneTimeAuthenticatorTokenProvider>(TokenOptions.DefaultAuthenticatorProvider);
         return services;
     }
 }
