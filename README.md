@@ -92,7 +92,7 @@ Running the tests: [docs/TESTING.md](docs/TESTING.md), and which test proves whi
 
 ```
 src/AccessReview.Core     rules, EF Core model, SQL migrations, imports, GitHub client, risk hints, audit chain, evidence
-src/AccessReview.Web      the HTTP API, sign-in, the migrate and bootstrap-admin commands; serves the web app
+src/AccessReview.Web      the HTTP API, sign-in, the migrate, bootstrap-admin and reset-totp commands; serves the web app
 src/AccessReview.Worker   runs jobs: imports, GitHub syncs, campaign snapshots
 tests/AccessReview.Tests  unit and integration tests, including the access matrix
 web/src                   the React app
@@ -113,7 +113,7 @@ From CI, 11 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 
 ## Limitations
 
-- **The second-factor key can't be rotated, and there's no TOTP reset.** TOTP keys are sealed with a key file kept outside the database ([#29](https://github.com/AnoushahWasif/access-review/issues/29)); losing that file locks out every TOTP user until the database is fixed by hand.
+- **The second-factor key can't be rotated.** TOTP keys are sealed with a key file kept outside the database ([#29](https://github.com/AnoushahWasif/access-review/issues/29)). Losing that file means every TOTP user has to be reset with `reset-totp` and enrol again ([#188](https://github.com/AnoushahWasif/access-review/issues/188)).
 - **GitHub's member API gives no email or last sign-in.** So GitHub accounts are linked to people by hand ([#82](https://github.com/AnoushahWasif/access-review/issues/82)), and they never get the dormant hint.
 - **Not built:** email reminders, single sign-on with the company's identity provider, and two-person approval for sensitive admin actions ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#3](https://github.com/AnoushahWasif/access-review/issues/3)).
 - **Testing and deployment:**
