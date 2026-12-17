@@ -1,0 +1,26 @@
+# Changelog
+
+## 1.0.0 - 2026-12-17
+
+The first release: the full review loop, from import to verified removal, with an evidence pack an auditor can check.
+
+### What it does
+- Imports people and managers from an HR CSV, and grants from a read-only GitHub App or a CSV per system. An upload that would remove more than 20% at once has to be confirmed.
+- Campaigns freeze a snapshot of every grant in the chosen systems and give each grant to one reviewer: the person's manager, then the system owner, then an admin. Nobody reviews their own access.
+- Risk hints with reasons (leaver, dormant, rare in their team, no owner, privileged, outside collaborator). Keeping a flagged or privileged grant needs a written reason.
+- Closing a campaign turns open items into "not reviewed" and every revoke into a remediation, which the next sync verifies or reopens.
+- A hash-chained audit log that pinpoints an edited, deleted or reordered event, and an evidence ZIP with a manifest of file hashes and the chain's head.
+- Sign-in with Identity: passwords, TOTP (required for Admins), recovery codes, lockout and a rate limit. TOTP keys are sealed with a key file outside the database. Admins can reset a user's authenticator from the Users page, and `reset-totp` does it on the server when no Admin can sign in.
+- Admins, Auditors and Members, checked on every endpoint by an access matrix test.
+
+### Measured (CI, 17 Dec 2026)
+- 593 .NET tests against a real PostgreSQL 18, 161 Vitest tests, 24 Playwright tests plus 6 screenshot captures.
+- axe: no serious or critical findings on the 12 pages it checks.
+- Trivy: no fixable HIGH or CRITICAL findings in either image, apart from one libc6 finding in Microsoft's base image, accepted until 24 Dec 2026.
+- The synthetic seed (120 people, 317 grants across 5 systems) loads through the public API in about a minute.
+
+### Known limits
+- The second-factor key can't be rotated yet (#188).
+- GitHub accounts are linked to people by hand, because the member API gives no email (#82).
+- Open bugs: HSTS behind a TLS-terminating proxy (#12), logins linked by exact email only (#91), no way to revoke an invitation (#33), remediations with no active owner (#103), `migrate` waiting forever on the lock (#20), job leases not renewed (#55), a race creating two GitHub systems (#83), and the evidence export holding the audit lock (#112).
+- Only Chromium is tested, the 1,000-person performance checks haven't been run, and it isn't deployed anywhere.
