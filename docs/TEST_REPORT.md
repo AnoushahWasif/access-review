@@ -33,7 +33,7 @@ Counts are from CI, 14 Dec 2026: 542 .NET test cases (383 test methods; 51 of th
 | **SR16:** the GitHub App asks for read-only access | `GitHubOrganisationTests.TheAppManifestAsksForReadOnlyAccessAndNoWebhook` |
 | **SR19:** TOTP reset | `TotpResetTests`: `AResetEndsTheirSessionAndTheLinkEnrolsANewApp`, `AnAdminCannotResetThemselves`, `TheLinkNeedsTheAccountsPasswordAndWrongOnesCount`, `ANewerResetMakesTheOlderLinkUnusable`, `TheCommandResetsAnAdminWhoseKeyNoLongerDecrypts`, `ResetAndEnrolmentAreAuditedWithTheActorAndNoToken` |
 | **UI:** the reviewer journey | `reviewer.spec.ts`: keep with a reason, revoke, bulk keep offered only for items without hints. Vitest: `ReviewsPage.test.tsx`, `SignInPage.test.tsx` |
-| **UI:** invitations and users | `invitation.spec.ts`: an Admin invites an Admin, who enrols TOTP from the QR page, can't reuse the link, and signs in. Vitest: `AcceptPage.test.tsx`, `UsersPage.test.tsx` |
+| **UI:** invitations and users | `invitation.spec.ts`: an Admin invites an Admin, who enrols TOTP from the QR page, can't reuse the link, and signs in; then another Admin resets their app and they enrol a new one from the reset link with their password and sign in again. Vitest: `AcceptPage.test.tsx`, `UsersPage.test.tsx` |
 | **UI:** accessibility | `accessibility.spec.ts`: axe on 12 pages, with no serious or critical findings allowed |
 | **UI:** 375 px and keyboard only | `phone.spec.ts`: no sideways scroll, and an item reached with Tab and revoked with `n` |
 
