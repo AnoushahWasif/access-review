@@ -16,13 +16,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Testcontainers pulls postgres from Docker Hub.
+      - uses: ./.github/actions/docker-hub-mirror
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - run: dotnet restore
       - run: dotnet format --verify-no-changes --no-restore
       - run: dotnet build --no-restore --configuration Release
+      # Ryuk only removes leftover containers, and the runner is thrown away; one less image to pull.
       - run: dotnet test --no-build --configuration Release --results-directory TestResults --report-xunit-trx
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: "true"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -74,6 +79,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       - name: Semgrep
         run: >-
           docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0
@@ -88,6 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/docker-hub-mirror
       # Random passwords for this run only; every compose command below reads them, the cleanup steps too.
       - name: Write .env
         run: |
