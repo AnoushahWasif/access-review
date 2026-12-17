@@ -10,8 +10,10 @@ const memberPreview = {
   totpSecret: 'JBSWY3DPEHPK3PXP',
   totpUri: 'otpauth://totp/Access%20Review%3Anew.person%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Access%20Review&digits=6&period=30',
   enrolment: 'sealed-1',
+  reset: false,
 };
 const adminPreview = { ...memberPreview, email: 'new.admin@example.test', role: 'admin', totpRequired: true };
+const resetPreview = { ...memberPreview, email: 'reviewer@example.test', totpRequired: true, reset: true };
 const password = 'nine moons sing';
 
 function acceptApi(preview: object, accept: { status: number; body?: unknown } = { status: 201, body: { status: 'account_created' } }) {
@@ -150,6 +152,63 @@ test('the server’s password rules are shown in its words', async () => {
 
   expect(await screen.findByRole('alert')).toHaveTextContent('That password is too common. Choose another.');
   expect(screen.getByLabelText('Password')).toHaveAttribute('aria-invalid', 'true');
+});
+
+test('a reset link asks for the current password and a new app, then sends them to sign in', async () => {
+  const api = acceptApi(resetPreview, { status: 200, body: { status: 'totp_enrolled' } });
+  const { user } = renderApp('/accept#token=reset-1');
+
+  expect(await screen.findByText(/An admin reset the authenticator app for/)).toHaveTextContent('Your old app and recovery codes no longer work.');
+  expect(screen.queryByText(/invited as/)).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Current password')).toHaveAttribute('autocomplete', 'current-password');
+  expect(screen.queryByLabelText('Password again')).not.toBeInTheDocument();
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /QR code/ })).toBeInTheDocument();
+
+  // A short current password is still sent: the length rules are for choosing one.
+  await user.type(screen.getByLabelText('Current password'), 'old pw');
+  await user.type(screen.getByLabelText('6-digit code from the app'), '123456');
+  await user.click(screen.getByRole('button', { name: 'Save the new app' }));
+
+  expect(await screen.findByText('Your new authenticator app is set up.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Sign in with your new code' })).toHaveAttribute('href', '/sign-in');
+  expect(api.calls.find((c) => c.path === '/invitations/accept')?.body).toEqual({
+    token: 'reset-1',
+    password: 'old pw',
+    enrolment: 'sealed-1',
+    code: '123456',
+  });
+});
+
+test('a reset link needs the password and a code before anything is sent', async () => {
+  const api = acceptApi(resetPreview);
+  const { user } = renderApp('/accept#token=reset-1');
+
+  await user.click(await screen.findByRole('button', { name: 'Save the new app' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter your current password.');
+  expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'true');
+
+  await user.type(screen.getByLabelText('Current password'), password);
+  await user.click(screen.getByRole('button', { name: 'Save the new app' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Enter the 6 digits your authenticator app shows.');
+
+  expect(api.calls.some((c) => c.path === '/invitations/accept')).toBe(false);
+});
+
+test('a wrong current password is marked on the password field', async () => {
+  acceptApi(resetPreview, {
+    status: 400,
+    body: { title: 'One or more validation errors occurred.', errors: { password: ['That isn’t this account’s password, or the account is locked for now.'] } },
+  });
+  const { user } = renderApp('/accept#token=reset-1');
+
+  await user.type(await screen.findByLabelText('Current password'), 'not it');
+  await user.type(screen.getByLabelText('6-digit code from the app'), '123456');
+  await user.click(screen.getByRole('button', { name: 'Save the new app' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('That isn’t this account’s password, or the account is locked for now.');
+  expect(screen.getByLabelText('Current password')).toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('6-digit code from the app')).toHaveAttribute('aria-invalid', 'false');
 });
 
 test('a used or expired link says so', async () => {

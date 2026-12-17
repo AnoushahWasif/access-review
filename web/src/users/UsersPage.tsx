@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
-import { changeUser, fetchUsers, inviteUser, roleLabel, usersKey, type InvitationLink, type User } from './api';
+import { changeUser, fetchUsers, inviteUser, resetAuthenticator, roleLabel, usersKey, type InvitationLink, type User } from './api';
 
 const roles = Object.keys(roleLabel) as User['role'][];
 
@@ -29,6 +29,20 @@ export function UsersPage() {
       await queryClient.invalidateQueries({ queryKey: usersKey });
     },
     onError: (error, { user }) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
+  });
+
+  const [resetIssued, setResetIssued] = useState<(InvitationLink & { user: User }) | null>(null);
+  const reset = useMutation({
+    mutationFn: (user: User) => resetAuthenticator(user.id),
+    onMutate: () => {
+      setNotice(null);
+      setResetIssued(null);
+    },
+    onSuccess: async (link, user) => {
+      setResetIssued({ ...link, user });
+      await queryClient.invalidateQueries({ queryKey: usersKey });
+    },
+    onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
   });
 
   return (
@@ -58,6 +72,17 @@ export function UsersPage() {
           {notice.text}
         </p>
       )}
+      {resetIssued && (
+        <div className="mt-4">
+          <OneTimeLink key={resetIssued.link} label="Authenticator reset link" issued={resetIssued}>
+            {resetIssued.user.email}’s authenticator app and recovery codes no longer work, and they’ve been signed out. Send them this link: it
+            works once, until {formatTime(resetIssued.expiresAt)}, and isn’t shown again. They’ll need their current password to use it.{' '}
+            {resetIssued.user.role === 'admin'
+              ? 'Until then they can’t sign in.'
+              : 'Until then they can sign in with just their password.'}
+          </OneTimeLink>
+        </div>
+      )}
       {users && (
         <ul aria-label="Users" className="mt-4 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
           {users.map((user) => (
@@ -65,8 +90,9 @@ export function UsersPage() {
               key={user.id}
               user={user}
               isMe={user.id === me?.id}
-              busy={change.isPending && change.variables.user.id === user.id}
+              busy={(change.isPending && change.variables.user.id === user.id) || (reset.isPending && reset.variables.id === user.id)}
               onChange={(edit) => change.mutate({ user, ...edit })}
+              onReset={() => reset.mutate(user)}
             />
           ))}
         </ul>
@@ -82,14 +108,19 @@ function UserRow({
   isMe,
   busy,
   onChange,
+  onReset,
 }: {
   user: User;
   isMe: boolean;
   busy: boolean;
   onChange: (edit: { role?: User['role']; disabled?: boolean }) => void;
+  onReset: () => void;
 }) {
   const roleId = useId();
   const disabled = user.disabledAt !== null;
+  const [confirming, setConfirming] = useState(false);
+  // A disabled account can't use a reset link, and one without an app has nothing to reset.
+  const canReset = user.totpEnabled && !disabled;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
       <div className="min-w-0 flex-1 basis-56">
@@ -130,24 +161,56 @@ function UserRow({
       >
         {disabled ? 'Enable' : 'Disable'}
       </button>
+      {canReset && !confirming && (
+        <button
+          type="button"
+          disabled={isMe || busy}
+          onClick={() => setConfirming(true)}
+          aria-label={`Reset authenticator for ${user.email}`}
+          className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Reset authenticator
+        </button>
+      )}
+      {canReset && confirming && (
+        <div role="group" aria-label={`Confirm authenticator reset for ${user.email}`} className="basis-full rounded border border-amber-600 bg-amber-50 p-3">
+          <p>
+            Their app and recovery codes stop working now, and they’re signed out everywhere. You get a link to send them so they can set up a new app.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+                onReset();
+              }}
+              className="min-h-11 rounded bg-blue-800 px-3 font-medium text-white disabled:opacity-60"
+            >
+              Reset now
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
 
 function InviteForm() {
-  const ids = { heading: useId(), email: useId(), role: useId(), error: useId(), link: useId() };
+  const ids = { heading: useId(), email: useId(), role: useId(), error: useId() };
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<User['role']>('member');
   const [problem, setProblem] = useState<string | null>(null);
   const [issued, setIssued] = useState<(InvitationLink & { email: string }) | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const invite = useMutation({
     mutationFn: inviteUser,
     onMutate: () => {
       setProblem(null);
       setIssued(null);
-      setCopied(false);
     },
     // Nothing to refresh: the account only exists once the link is accepted.
     onSuccess: (link, sent) => {
@@ -165,16 +228,6 @@ function InviteForm() {
       return;
     }
     invite.mutate({ email: trimmed, role });
-  }
-
-  async function copy(link: string) {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      // No clipboard permission: the link is in a field they can select and copy by hand.
-      setCopied(false);
-    }
   }
 
   return (
@@ -220,19 +273,38 @@ function InviteForm() {
       </button>
 
       {issued && (
-        <div role="status" className="space-y-2 rounded border border-green-700 bg-green-50 p-3">
-          <p>
-            Send this link to {issued.email}. It works once, until {formatTime(issued.expiresAt)}, and isn’t shown again: only its hash is kept.
-          </p>
-          <label htmlFor={ids.link} className="block text-sm font-medium">
-            Invitation link
-          </label>
-          <input id={ids.link} readOnly value={issued.link} onFocus={(e) => e.target.select()} className="block w-full rounded border border-slate-500 p-2 font-mono text-sm" />
-          <button type="button" onClick={() => void copy(issued.link)} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
-            {copied ? 'Copied' : 'Copy link'}
-          </button>
-        </div>
+        <OneTimeLink key={issued.link} label="Invitation link" issued={issued}>
+          Send this link to {issued.email}. It works once, until {formatTime(issued.expiresAt)}, and isn’t shown again: only its hash is kept.
+        </OneTimeLink>
       )}
     </form>
+  );
+}
+
+function OneTimeLink({ label, issued, children }: { label: string; issued: InvitationLink; children: ReactNode }) {
+  const linkId = useId();
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(issued.link);
+      setCopied(true);
+    } catch {
+      // No clipboard permission: the link is in a field they can select and copy by hand.
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div role="status" className="space-y-2 rounded border border-green-700 bg-green-50 p-3">
+      <p>{children}</p>
+      <label htmlFor={linkId} className="block text-sm font-medium">
+        {label}
+      </label>
+      <input id={linkId} readOnly value={issued.link} onFocus={(e) => e.target.select()} className="block w-full rounded border border-slate-500 p-2 font-mono text-sm" />
+      <button type="button" onClick={() => void copy()} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
+        {copied ? 'Copied' : 'Copy link'}
+      </button>
+    </div>
   );
 }

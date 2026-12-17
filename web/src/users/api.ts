@@ -23,3 +23,5 @@ export interface InvitationLink {
 }
 
 export const inviteUser = (invite: { email: string; role: User['role'] }) => api.post<InvitationLink>('/invitations', invite);
+
+export const resetAuthenticator = (id: string) => api.post<InvitationLink>(`/users/${id}/totp-reset`);

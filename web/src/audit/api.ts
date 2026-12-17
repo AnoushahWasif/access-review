@@ -76,6 +76,8 @@ const actionWords: Record<string, string> = {
   'user.role_changed': 'Role changed',
   'user.disabled': 'User disabled',
   'user.enabled': 'User enabled',
+  'user.totp_reset': 'Authenticator reset',
+  'user.totp_enrolled': 'New authenticator set up',
   'invitation.created': 'Invitation sent',
   'invitation.accepted': 'Invitation accepted',
 };

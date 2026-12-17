@@ -145,6 +145,94 @@ test('a bad email is caught first, and an existing account is the server’s ans
   expect(screen.queryByLabelText('Invitation link')).not.toBeInTheDocument();
 });
 
+const withApps: User[] = [
+  ...users.slice(0, 1),
+  { id: 'u4', email: 'second.admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z' },
+  { id: 'u5', email: 'reviewer@example.test', role: 'member', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z' },
+  { id: 'u6', email: 'gone@example.test', role: 'member', totpEnabled: true, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-03T09:00:00Z' },
+  ...users.slice(1, 2),
+];
+const resetLink = { link: 'https://reviews.example.test/accept#token=reset', expiresAt: '2026-12-18T09:00:00Z' };
+
+test('a reset is only offered for someone else with an app and an active account', async () => {
+  fakeApi({ 'GET /auth/me': admin, 'GET /users': { status: 200, body: withApps } });
+  renderApp('/users');
+
+  expect(within(await row('admin@example.test')).getByRole('button', { name: /Reset authenticator/ })).toBeDisabled();
+  expect(within(await row('second.admin@example.test')).getByRole('button', { name: 'Reset authenticator for second.admin@example.test' })).toBeEnabled();
+  expect(within(await row('gone@example.test')).queryByRole('button', { name: /Reset authenticator/ })).not.toBeInTheDocument();
+  expect(within(await row('lead@example.test')).queryByRole('button', { name: /Reset authenticator/ })).not.toBeInTheDocument();
+});
+
+test('resetting an admin asks first, then shows the link once and says they can’t sign in until they use it', async () => {
+  let current = withApps;
+  const api = fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /users': () => ({ status: 200, body: current }),
+    'POST /users/u4/totp-reset': () => {
+      current = current.map((u) => (u.id === 'u4' ? { ...u, totpEnabled: false } : u));
+      return { status: 200, body: resetLink };
+    },
+  });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await row('second.admin@example.test')).getByRole('button', { name: /Reset authenticator/ }));
+  const confirm = screen.getByRole('group', { name: 'Confirm authenticator reset for second.admin@example.test' });
+  expect(confirm).toHaveTextContent('Their app and recovery codes stop working now');
+  expect(api.calls.some((c) => c.method === 'POST')).toBe(false);
+
+  await user.click(within(confirm).getByRole('button', { name: 'Reset now' }));
+
+  expect(await screen.findByLabelText('Authenticator reset link')).toHaveValue(resetLink.link);
+  const panel = screen.getByText(/second\.admin@example\.test’s authenticator app and recovery codes no longer work/);
+  expect(panel).toHaveTextContent('until 2026-12-18 09:00 UTC');
+  expect(panel).toHaveTextContent('They’ll need their current password to use it. Until then they can’t sign in.');
+  expect(api.calls.find((c) => c.path === '/users/u4/totp-reset')?.headers['x-xsrf-token']).toBe('csrf-signed-in');
+  // The list is read again, and the reset user no longer has an app to reset.
+  expect(await within(await row('second.admin@example.test')).findByText('No authenticator app')).toBeInTheDocument();
+  expect(within(await row('second.admin@example.test')).queryByRole('button', { name: /Reset authenticator/ })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Copy link' }));
+  expect(await navigator.clipboard.readText()).toBe(resetLink.link);
+});
+
+test('a member who was reset can still sign in with their password, and the page says so', async () => {
+  fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /users': { status: 200, body: withApps },
+    'POST /users/u5/totp-reset': { status: 200, body: resetLink },
+  });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await row('reviewer@example.test')).getByRole('button', { name: /Reset authenticator/ }));
+  await user.click(screen.getByRole('button', { name: 'Reset now' }));
+
+  expect(await screen.findByText(/Until then they can sign in with just their password\./)).toBeInTheDocument();
+});
+
+test('cancelling sends nothing, and a refusal is shown in the server’s words', async () => {
+  const api = fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /users': { status: 200, body: withApps },
+    'POST /users/u5/totp-reset': { status: 409, body: { title: 'The user changed while you were resetting them', detail: 'Reload and try again.' } },
+  });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await row('reviewer@example.test')).getByRole('button', { name: /Reset authenticator/ }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('group', { name: /Confirm authenticator reset/ })).not.toBeInTheDocument();
+  expect(api.calls.some((c) => c.method === 'POST')).toBe(false);
+
+  await user.click(within(await row('reviewer@example.test')).getByRole('button', { name: /Reset authenticator/ }));
+  await user.click(screen.getByRole('button', { name: 'Reset now' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('reviewer@example.test: The user changed while you were resetting them. Reload and try again.');
+  expect(screen.queryByLabelText('Authenticator reset link')).not.toBeInTheDocument();
+});
+
 test.each(['auditor', 'member'])('a %s has no users page and asks for nothing', async (role) => {
   const api = fakeApi({ 'GET /auth/me': me({ role }) });
   renderApp('/users');
