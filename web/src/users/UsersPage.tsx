@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
-import { changeUser, fetchUsers, inviteUser, roleLabel, usersKey, type InvitationLink, type User } from './api';
+import { changeUser, fetchUsers, inviteUser, resetAuthenticator, roleLabel, usersKey, type InvitationLink, type User } from './api';
 
 const roles = Object.keys(roleLabel) as User['role'][];
 
@@ -29,6 +29,20 @@ export function UsersPage() {
       await queryClient.invalidateQueries({ queryKey: usersKey });
     },
     onError: (error, { user }) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
+  });
+
+  const [resetIssued, setResetIssued] = useState<(InvitationLink & { user: User }) | null>(null);
+  const reset = useMutation({
+    mutationFn: (user: User) => resetAuthenticator(user.id),
+    onMutate: () => {
+      setNotice(null);
+      setResetIssued(null);
+    },
+    onSuccess: async (link, user) => {
+      setResetIssued({ ...link, user });
+      await queryClient.invalidateQueries({ queryKey: usersKey });
+    },
+    onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
   });
 
   return (
@@ -58,6 +72,17 @@ export function UsersPage() {
           {notice.text}
         </p>
       )}
+      {resetIssued && (
+        <div className="mt-4">
+          <OneTimeLink key={resetIssued.link} label="Authenticator reset link" issued={resetIssued}>
+            {resetIssued.user.email}’s authenticator app and recovery codes no longer work, and they’ve been signed out. Send them this link: it
+            works once, until {formatTime(resetIssued.expiresAt)}, and isn’t shown again. They’ll need their current password to use it.{' '}
+            {resetIssued.user.role === 'admin'
+              ? 'Until then they can’t sign in.'
+              : 'Until then they can sign in with just their password.'}
+          </OneTimeLink>
+        </div>
+      )}
       {users && (
         <ul aria-label="Users" className="mt-4 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
           {users.map((user) => (
@@ -65,8 +90,9 @@ export function UsersPage() {
               key={user.id}
               user={user}
               isMe={user.id === me?.id}
-              busy={change.isPending && change.variables.user.id === user.id}
+              busy={(change.isPending && change.variables.user.id === user.id) || (reset.isPending && reset.variables.id === user.id)}
               onChange={(edit) => change.mutate({ user, ...edit })}
+              onReset={() => reset.mutate(user)}
             />
           ))}
         </ul>
@@ -82,14 +108,19 @@ function UserRow({
   isMe,
   busy,
   onChange,
+  onReset,
 }: {
   user: User;
   isMe: boolean;
   busy: boolean;
   onChange: (edit: { role?: User['role']; disabled?: boolean }) => void;
+  onReset: () => void;
 }) {
   const roleId = useId();
   const disabled = user.disabledAt !== null;
+  const [confirming, setConfirming] = useState(false);
+  // A disabled account can't use a reset link, and one without an app has nothing to reset.
+  const canReset = user.totpEnabled && !disabled;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
       <div className="min-w-0 flex-1 basis-56">
@@ -130,6 +161,40 @@ function UserRow({
       >
         {disabled ? 'Enable' : 'Disable'}
       </button>
+      {canReset && !confirming && (
+        <button
+          type="button"
+          disabled={isMe || busy}
+          onClick={() => setConfirming(true)}
+          aria-label={`Reset authenticator for ${user.email}`}
+          className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Reset authenticator
+        </button>
+      )}
+      {canReset && confirming && (
+        <div role="group" aria-label={`Confirm authenticator reset for ${user.email}`} className="basis-full rounded border border-amber-600 bg-amber-50 p-3">
+          <p>
+            Their app and recovery codes stop working now, and they’re signed out everywhere. You get a link to send them so they can set up a new app.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+                onReset();
+              }}
+              className="min-h-11 rounded bg-blue-800 px-3 font-medium text-white disabled:opacity-60"
+            >
+              Reset now
+            </button>
+            <button type="button" onClick={() => setConfirming(false)} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </li>
   );
 }
