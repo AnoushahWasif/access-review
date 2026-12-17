@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { nextTotp } from '../seed/totp.ts';
 
 /** An authenticator key, and the last 30-second step whose code was used with it. */
@@ -41,6 +41,23 @@ export async function signIn(page: Page, email: string, password: string, authen
     // Every signed-in page has this; where it lands depends on the role.
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     return;
+  }
+}
+
+/**
+ * Opens an invitation or reset link. Its preview shares the sign-in allowance, so a "too many
+ * requests" answer is waited out; a refused preview doesn't use the link up.
+ */
+export async function openLink(page: Page, link: string, expected: Locator) {
+  for (let attempt = 1; ; attempt++) {
+    await page.goto(link);
+    const limited = page.getByRole('alert').filter({ hasText: 'Too many requests' });
+    await expect(expected.or(limited)).toBeVisible();
+    if (!(await limited.isVisible()) || attempt >= 5) {
+      await expect(expected).toBeVisible();
+      return;
+    }
+    await page.waitForTimeout(20_000);
   }
 }
 
