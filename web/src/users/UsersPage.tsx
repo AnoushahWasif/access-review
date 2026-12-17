@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
@@ -135,19 +135,17 @@ function UserRow({
 }
 
 function InviteForm() {
-  const ids = { heading: useId(), email: useId(), role: useId(), error: useId(), link: useId() };
+  const ids = { heading: useId(), email: useId(), role: useId(), error: useId() };
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<User['role']>('member');
   const [problem, setProblem] = useState<string | null>(null);
   const [issued, setIssued] = useState<(InvitationLink & { email: string }) | null>(null);
-  const [copied, setCopied] = useState(false);
 
   const invite = useMutation({
     mutationFn: inviteUser,
     onMutate: () => {
       setProblem(null);
       setIssued(null);
-      setCopied(false);
     },
     // Nothing to refresh: the account only exists once the link is accepted.
     onSuccess: (link, sent) => {
@@ -165,16 +163,6 @@ function InviteForm() {
       return;
     }
     invite.mutate({ email: trimmed, role });
-  }
-
-  async function copy(link: string) {
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      // No clipboard permission: the link is in a field they can select and copy by hand.
-      setCopied(false);
-    }
   }
 
   return (
@@ -220,19 +208,38 @@ function InviteForm() {
       </button>
 
       {issued && (
-        <div role="status" className="space-y-2 rounded border border-green-700 bg-green-50 p-3">
-          <p>
-            Send this link to {issued.email}. It works once, until {formatTime(issued.expiresAt)}, and isn’t shown again: only its hash is kept.
-          </p>
-          <label htmlFor={ids.link} className="block text-sm font-medium">
-            Invitation link
-          </label>
-          <input id={ids.link} readOnly value={issued.link} onFocus={(e) => e.target.select()} className="block w-full rounded border border-slate-500 p-2 font-mono text-sm" />
-          <button type="button" onClick={() => void copy(issued.link)} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
-            {copied ? 'Copied' : 'Copy link'}
-          </button>
-        </div>
+        <OneTimeLink key={issued.link} label="Invitation link" issued={issued}>
+          Send this link to {issued.email}. It works once, until {formatTime(issued.expiresAt)}, and isn’t shown again: only its hash is kept.
+        </OneTimeLink>
       )}
     </form>
+  );
+}
+
+function OneTimeLink({ label, issued, children }: { label: string; issued: InvitationLink; children: ReactNode }) {
+  const linkId = useId();
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(issued.link);
+      setCopied(true);
+    } catch {
+      // No clipboard permission: the link is in a field they can select and copy by hand.
+      setCopied(false);
+    }
+  }
+
+  return (
+    <div role="status" className="space-y-2 rounded border border-green-700 bg-green-50 p-3">
+      <p>{children}</p>
+      <label htmlFor={linkId} className="block text-sm font-medium">
+        {label}
+      </label>
+      <input id={linkId} readOnly value={issued.link} onFocus={(e) => e.target.select()} className="block w-full rounded border border-slate-500 p-2 font-mono text-sm" />
+      <button type="button" onClick={() => void copy()} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
+        {copied ? 'Copied' : 'Copy link'}
+      </button>
+    </div>
   );
 }
