@@ -10,7 +10,7 @@ COPY web/ ./
 # Vite writes to ../src/AccessReview.Web/wwwroot, as it does in a checkout.
 RUN npm run build
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:8e275ae10c1e25bad09a33afd15ae38a96fb8c7b7183b3a158a35d58e4dd46da AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405-noble@sha256:75e4e163eab3277548a21815b44d3ac4aef3ecfd86150ab7543ba9074555dc2e AS build
 WORKDIR /repo
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/AccessReview.Core/AccessReview.Core.csproj src/AccessReview.Core/
