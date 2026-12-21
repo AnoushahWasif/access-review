@@ -201,6 +201,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Cost: EF Core no longer diffs the model against the schema. Mapping mistakes would show up at runtime, so a test maps every entity and reads one row of each through the app role. Scripts can't use statements that refuse to run in a transaction (`CREATE INDEX CONCURRENTLY`).
 - Still true from 14: migrations run only from the `migrate` command with the migrator connection string, never at app startup, and the app role has no DDL rights.
 - Check: runner tests for order, rerun, a failing file rolling back completely, an edited file, a database ahead of the build, and two runners at once.
+- Later (#20): the lock is taken with `pg_try_advisory_lock` every 250 ms up to a deadline (2 minutes, or `Migrate:LockWaitSeconds`), not `pg_advisory_lock`, which has no time limit. A hung run, or a killed client whose session Postgres hasn't reaped, used to leave the next deploy's migrate waiting forever with no message; now it exits 1 with "Another migration is running". Tested by holding the lock on a second connection.
 
 **18. ASP.NET Core Identity's EF Core store, on our own tables (day 4).**
 - Problem: sign-in needs password hashing, lockout, security stamps, TOTP keys and recovery codes.
