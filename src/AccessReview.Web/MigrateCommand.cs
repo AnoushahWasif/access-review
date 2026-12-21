@@ -1,3 +1,4 @@
+using System.Globalization;
 using AccessReview.Core.Database;
 using Npgsql;
 
@@ -22,11 +23,24 @@ internal static class MigrateCommand
             return NotConfigured;
         }
 
+        // How long to wait for another migrate run to finish. Unset means the runner's default.
+        var lockWait = MigrationRunner.DefaultLockWait;
+        var lockWaitSetting = configuration["Migrate:LockWaitSeconds"];
+        if (lockWaitSetting is not null)
+        {
+            if (!int.TryParse(lockWaitSetting, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds))
+            {
+                await output.WriteLineAsync("Migrate:LockWaitSeconds must be a whole number of seconds, 0 or more.");
+                return NotConfigured;
+            }
+            lockWait = TimeSpan.FromSeconds(seconds);
+        }
+
         try
         {
             await using var connection = new NpgsqlConnection(connectionString);
             await connection.OpenAsync(cancellationToken);
-            var applied = await MigrationRunner.ApplyAsync(connection, migrations, cancellationToken);
+            var applied = await MigrationRunner.ApplyAsync(connection, migrations, lockWait, cancellationToken);
 
             await output.WriteLineAsync(applied.Count == 0
                 ? "Database is up to date."

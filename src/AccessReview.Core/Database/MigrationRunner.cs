@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using Npgsql;
 
@@ -7,8 +8,13 @@ namespace AccessReview.Core.Database;
 public static class MigrationRunner
 {
     // The key can be any number, as long as every copy of the app uses the same one.
-    private const string Lock = "SELECT pg_advisory_lock(7301946207215313)";
+    internal const long LockKey = 7301946207215313;
+    private const string TryLock = "SELECT pg_try_advisory_lock(7301946207215313)";
     private const string Unlock = "SELECT pg_advisory_unlock(7301946207215313)";
+    private static readonly TimeSpan LockPoll = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>How long a runner waits for another one to finish before giving up.</summary>
+    public static readonly TimeSpan DefaultLockWait = TimeSpan.FromMinutes(2);
 
     private const string CreateHistoryTable = """
         CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -20,15 +26,25 @@ public static class MigrationRunner
         """;
 
     /// <summary>Applies every migration the database doesn't have yet, oldest first, and returns them.</summary>
+    public static Task<IReadOnlyList<Migration>> ApplyAsync(
+        NpgsqlConnection connection, IReadOnlyList<Migration> migrations, CancellationToken cancellationToken) =>
+        ApplyAsync(connection, migrations, DefaultLockWait, cancellationToken);
+
+    /// <summary>
+    /// Applies every migration the database doesn't have yet, oldest first, and returns them. Waits up to
+    /// <paramref name="lockWait"/> for another runner to finish, then fails rather than hanging the deploy.
+    /// </summary>
     public static async Task<IReadOnlyList<Migration>> ApplyAsync(
-        NpgsqlConnection connection, IReadOnlyList<Migration> migrations, CancellationToken cancellationToken)
+        NpgsqlConnection connection, IReadOnlyList<Migration> migrations, TimeSpan lockWait,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(migrations);
+        ArgumentOutOfRangeException.ThrowIfLessThan(lockWait, TimeSpan.Zero);
 
         // Session-level lock: a second runner (another deploy, a retry) waits here instead of
         // applying the same file twice.
-        await ExecuteAsync(connection, Lock, cancellationToken);
+        await TakeLockAsync(connection, lockWait, cancellationToken);
         try
         {
             await ExecuteAsync(connection, CreateHistoryTable, cancellationToken);
@@ -48,6 +64,32 @@ public static class MigrationRunner
             {
                 await ExecuteAsync(connection, Unlock, CancellationToken.None);
             }
+        }
+    }
+
+    // pg_try_advisory_lock in a loop rather than pg_advisory_lock: the blocking call has no time limit,
+    // so a hung migration (or a killed client whose session Postgres hasn't reaped yet) would leave the
+    // next deploy waiting forever with no message.
+    private static async Task TakeLockAsync(
+        NpgsqlConnection connection, TimeSpan lockWait, CancellationToken cancellationToken)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            await using (var command = new NpgsqlCommand(TryLock, connection))
+            {
+                if (await command.ExecuteScalarAsync(cancellationToken) is true)
+                {
+                    return;
+                }
+            }
+            if (waited.Elapsed >= lockWait)
+            {
+                throw new MigrationException(
+                    $"Another migration is running: gave up waiting for its lock after {(int)lockWait.TotalSeconds} s. " +
+                    "If none should be, a crashed run's session may still be open; look for it in pg_stat_activity.");
+            }
+            await Task.Delay(LockPoll, cancellationToken);
         }
     }
 

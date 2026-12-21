@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- `migrate` no longer waits forever when another run holds the migration lock (a hung migration, or a killed client whose session Postgres hasn't closed yet). It gives up after 2 minutes, or `Migrate__LockWaitSeconds`, with "Another migration is running" and exit code 1 (#20).
+
 ## 1.0.0 - 2026-12-17
 
 The first release: the full review loop, from import to verified removal, with an evidence pack an auditor can check.
