@@ -177,8 +177,8 @@ public sealed class MigrationRunnerTests(PostgresFixture postgres)
             () => MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.FromMinutes(5), cancel.Token));
     }
 
-    private static Task HoldLockAsync(NpgsqlConnection connection) =>
-        ScalarAsync(connection, $"SELECT pg_advisory_lock({MigrationRunner.LockKey})");
+    private static async Task HoldLockAsync(NpgsqlConnection connection) =>
+        await ScalarAsync(connection, $"SELECT pg_advisory_lock({MigrationRunner.LockKey})");
 
     private static async Task<object?> ScalarAsync(NpgsqlConnection connection, string sql)
     {
