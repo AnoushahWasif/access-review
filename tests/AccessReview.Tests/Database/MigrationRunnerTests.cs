@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AccessReview.Core.Database;
 using Npgsql;
 
@@ -110,6 +111,74 @@ public sealed class MigrationRunnerTests(PostgresFixture postgres)
         Assert.Contains(results, r => r.Count == 0);
         Assert.Equal(2L, await ScalarAsync(first, "SELECT count(*) FROM a"));
     }
+
+    [Fact]
+    public async Task GivesUpWhenAnotherRunnerHoldsTheLockTooLong()
+    {
+        var db = await postgres.CreateDatabaseAsync();
+        await using var holder = await db.OpenAsMigratorAsync();
+        await using var runner = await db.OpenAsMigratorAsync();
+        await HoldLockAsync(holder);
+        var waited = Stopwatch.StartNew();
+
+        var error = await Assert.ThrowsAsync<MigrationException>(
+            () => MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.FromSeconds(1), Ct));
+
+        Assert.StartsWith("Another migration is running", error.Message, StringComparison.Ordinal);
+        Assert.InRange(waited.Elapsed, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10));
+        Assert.Equal(0L, await ScalarAsync(holder,
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = 'schema_migrations'"));
+    }
+
+    [Fact]
+    public async Task GoesAheadOnceTheOtherRunnerLetsGo()
+    {
+        var db = await postgres.CreateDatabaseAsync();
+        await using var holder = await db.OpenAsMigratorAsync();
+        await using var runner = await db.OpenAsMigratorAsync();
+        await HoldLockAsync(holder);
+
+        var apply = MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.FromSeconds(30), Ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(600), Ct);
+        Assert.False(apply.IsCompleted); // still waiting, not failed and not applied around the lock
+        await ScalarAsync(holder, $"SELECT pg_advisory_unlock({MigrationRunner.LockKey})");
+
+        Assert.Equal(new[] { CreateA }, await apply);
+    }
+
+    [Fact]
+    public async Task ZeroWaitTriesOnceAndANegativeWaitIsRefused()
+    {
+        var db = await postgres.CreateDatabaseAsync();
+        await using var holder = await db.OpenAsMigratorAsync();
+        await using var runner = await db.OpenAsMigratorAsync();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+            () => MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.FromSeconds(-1), Ct));
+
+        // Free lock: zero wait is enough. Held lock: fails at once.
+        Assert.Equal(new[] { CreateA }, await MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.Zero, Ct));
+        await HoldLockAsync(holder);
+        await Assert.ThrowsAsync<MigrationException>(
+            () => MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.Zero, Ct));
+    }
+
+    [Fact]
+    public async Task CancellingWhileWaitingStopsWithoutApplying()
+    {
+        var db = await postgres.CreateDatabaseAsync();
+        await using var holder = await db.OpenAsMigratorAsync();
+        await using var runner = await db.OpenAsMigratorAsync();
+        await HoldLockAsync(holder);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        cancel.CancelAfter(TimeSpan.FromMilliseconds(500));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => MigrationRunner.ApplyAsync(runner, [CreateA], TimeSpan.FromMinutes(5), cancel.Token));
+    }
+
+    private static Task HoldLockAsync(NpgsqlConnection connection) =>
+        ScalarAsync(connection, $"SELECT pg_advisory_lock({MigrationRunner.LockKey})");
 
     private static async Task<object?> ScalarAsync(NpgsqlConnection connection, string sql)
     {
