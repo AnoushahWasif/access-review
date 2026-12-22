@@ -68,7 +68,7 @@ updates:
           - "@eslint/*"
           - "typescript-eslint"
     ignore:
-      # Vite 7 and jsdom 27+ need a newer Node 22 than the laptop runs; a planned move, not a bump.
+      # Vite 7 is a planned move (#129), not a bump. jsdom majors are taken by hand: 31+ needs Node ^22.22.2.
       - dependency-name: "vite"
         update-types: ["version-update:semver-major"]
       - dependency-name: "jsdom"
