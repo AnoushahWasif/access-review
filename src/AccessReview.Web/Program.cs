@@ -63,6 +63,9 @@ if (args is ["reset-totp", ..])
     return await ResetTotpCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
 }
 
+SecretFile.WarnIfShared(app.Logger, builder.Configuration["App:SecondFactorKeyPath"], "App:SecondFactorKeyPath");
+SecretFile.WarnIfShared(app.Logger, builder.Configuration["Kestrel:Certificates:Default:KeyPath"], "Kestrel:Certificates:Default:KeyPath");
+
 app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment())
 {
