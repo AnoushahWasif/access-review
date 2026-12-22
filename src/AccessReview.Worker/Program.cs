@@ -1,3 +1,4 @@
+using AccessReview.Core;
 using AccessReview.Core.GitHub;
 
 namespace AccessReview.Worker;
@@ -11,6 +12,10 @@ internal static class Program
         var builder = Host.CreateApplicationBuilder(args);
         builder.Services.AddAccessReviewWorker(builder.Configuration.GetConnectionString("App"), builder.Configuration["App:TimeZone"]);
         builder.Services.AddGitHub(builder.Configuration.GetSection("GitHub").Get<GitHubSettings>());
-        await builder.Build().RunAsync();
+        using var host = builder.Build();
+        SecretFile.WarnIfShared(
+            host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("AccessReview.Worker"),
+            builder.Configuration["GitHub:PrivateKeyPath"], "GitHub:PrivateKeyPath");
+        await host.RunAsync();
     }
 }
