@@ -150,7 +150,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Why: a log written in a second system can disagree with the database after a crash. A log in the same transaction can't.
 - No email addresses in the log, because nothing in it can ever be erased ([#52](https://github.com/AnoushahWasif/access-review/issues/52)). Events name people by id, and the audit page looks the email up from `users` or `invitations` when it's read. `AuditLog` refuses data with a field whose name contains "email". Free-text reasons are the reviewer's own words and are kept as typed.
 - Limit, stated plainly: someone with the database owner role could rewrite the whole chain consistently. That's why the evidence pack records the head hash at export time. Anchoring the head hash outside the database (S3 Object Lock) is a later step.
-- Check: chain verification tests, a test that the app role's `UPDATE` is refused, and 50 concurrent writers producing one valid chain.
+- Check: chain verification tests, a test that the app role's `UPDATE` is refused, and 50 concurrent writers producing one valid chain. The exact hash input is in [AUDIT_HASH.md](AUDIT_HASH.md), with `scripts/verify_evidence.py` to check a pack offline.
 
 **10. Authorization is declared per endpoint and applied inside the query.**
 - A fallback policy requires sign-in everywhere, including URLs that match no endpoint, so an anonymous caller gets 401 and can't map which routes exist.

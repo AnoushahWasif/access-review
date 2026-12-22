@@ -27,7 +27,7 @@ All data in the screenshots is synthetic (every address is under `example.test`)
   - Every revoke becomes a remediation for the system owner, due in 14 days.
   - The next sync marks it verified when the grant is gone, or reopens it when "done" was claimed but the access is still there.
 - **A hash-chained audit log:** an edited, deleted or reordered event is detected at that event. Auditors can check the chain from the app.
-- **The evidence ZIP for auditors** holds the items, remediations, audit events, reviewer pace and reassignments, plus a manifest with each file's hash and the chain's head. CSV cells starting with `=`, `+`, `-` or `@` are defused for spreadsheets.
+- **The evidence ZIP for auditors** holds the items, remediations, audit events, reviewer pace and reassignments, plus a manifest with each file's hash and the chain's head. `scripts/verify_evidence.py` checks a pack offline with plain Python ([how](docs/AUDIT_HASH.md)). CSV cells starting with `=`, `+`, `-` or `@` are defused for spreadsheets.
 
 | Campaign progress | Audit log after a chain check | Phone, 375 px |
 |---|---|---|
