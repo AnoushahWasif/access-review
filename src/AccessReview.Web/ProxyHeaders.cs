@@ -25,8 +25,11 @@ internal static class ProxyHeaders
             if (entry.Contains('/', StringComparison.Ordinal))
             {
                 // A /0 network would trust every client, which is the hole this setting exists to close.
-                // TryParse already refuses a network with host bits set, such as 10.0.0.5/24.
-                if (!IPNetwork.TryParse(entry, out var network) || network.PrefixLength == 0)
+                // TryParse drops host bits, so 10.0.0.5/24 would quietly become 10.0.0.0/24: refuse it, as it
+                // probably meant one proxy, not a whole network.
+                if (!IPNetwork.TryParse(entry, out var network)
+                    || network.PrefixLength == 0
+                    || !network.BaseAddress.Equals(IPAddress.Parse(entry[..entry.IndexOf('/', StringComparison.Ordinal)])))
                 {
                     return false;
                 }
@@ -53,12 +56,9 @@ internal static class ProxyHeaders
 
     public static void UseTrustedProxyHeaders(this WebApplication app, IEnumerable<string>? entries)
     {
-        if (!TryParse(entries, out var addresses, out var networks))
-        {
-            throw new InvalidOperationException($"{Setting} must list proxy IP addresses or CIDR networks such as 10.0.0.0/24.");
-        }
+        // A bad entry is reported by the App settings check, which stops startup before any request is served.
         // With both lists empty the middleware trusts every sender, so it's left out entirely.
-        if (addresses.Count == 0 && networks.Count == 0)
+        if (!TryParse(entries, out var addresses, out var networks) || (addresses.Count == 0 && networks.Count == 0))
         {
             return;
         }

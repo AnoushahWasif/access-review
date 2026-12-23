@@ -69,7 +69,7 @@ SecretFile.WarnIfShared(app.Logger, builder.Configuration["App:SecondFactorKeyPa
 SecretFile.WarnIfShared(app.Logger, builder.Configuration["Kestrel:Certificates:Default:KeyPath"], "Kestrel:Certificates:Default:KeyPath");
 
 // First, so everything after it (HSTS, the rate limits, logs) sees the real client and scheme.
-app.UseTrustedProxyHeaders(app.Services.GetRequiredService<IOptions<AppSettings>>().Value.TrustedProxies);
+app.UseTrustedProxyHeaders(builder.Configuration.GetSection(ProxyHeaders.Setting).Get<string[]>());
 app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment())
 {
