@@ -499,7 +499,7 @@ public sealed class InvitationTests(PostgresFixture postgres)
         Assert.Equal(
             new[] { HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound },
             new[] { second.StatusCode, afterUse.StatusCode, unknown.StatusCode });
-        Assert.Single((await ChainAsync(app.Db)).Where(e => e.Action == "invitation.revoked"));
+        Assert.Single(await ChainAsync(app.Db), e => e.Action == "invitation.revoked");
     }
 
     [Fact]
