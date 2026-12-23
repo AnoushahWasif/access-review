@@ -9,6 +9,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { SignInPage } from './pages/SignInPage';
 import { PeoplePage } from './people/PeoplePage';
 import { ReviewsPage } from './reviews/ReviewsPage';
+import { RemediationsPage } from './remediations/RemediationsPage';
 import { Home } from './shell/Home';
 import { RequireRole } from './shell/RequireRole';
 import { RequireSignedIn } from './shell/RequireSignedIn';
@@ -24,6 +25,7 @@ export function AppRoutes() {
       <Route element={<RequireSignedIn />}>
         <Route index element={<Home />} />
         <Route path="/reviews" element={<ReviewsPage />} />
+        <Route path="/remediations" element={<RemediationsPage />} />
         <Route element={<RequireRole roles={['admin', 'auditor']} />}>
           <Route path="/systems" element={<SystemsPage />} />
           <Route path="/systems/:id" element={<SystemPage />} />
