@@ -25,3 +25,22 @@ export interface InvitationLink {
 export const inviteUser = (invite: { email: string; role: User['role'] }) => api.post<InvitationLink>('/invitations', invite);
 
 export const resetAuthenticator = (id: string) => api.post<InvitationLink>(`/users/${id}/totp-reset`);
+
+/** A link that still works. The token itself is never sent back: only its hash is kept. */
+export interface PendingInvitation {
+  id: string;
+  email: string;
+  role: User['role'];
+  /** An authenticator reset link for an existing account, rather than an invitation. */
+  reset: boolean;
+  createdBy: string | null;
+  createdByEmail: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export const invitationsKey = ['invitations'] as const;
+
+export const fetchInvitations = () => api.get<PendingInvitation[]>('/invitations');
+
+export const revokeInvitation = (id: string) => api.post<undefined>(`/invitations/${id}/revoke`);
