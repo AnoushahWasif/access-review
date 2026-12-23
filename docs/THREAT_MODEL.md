@@ -84,7 +84,7 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 | SR6 | Every endpoint has an explicit policy. Reviewers see only their own items (404 otherwise). Nobody reviews their own access |
 | SR7 | Role changes: Admin only, never on yourself, never removing the last Admin. Disabling a user ends their sessions within 1 minute |
 | SR8 | Uploads: 5 MB, 50,000 rows, 256 characters per field, UTF-8 only, all-or-nothing. Job-creating endpoints are rate-limited per user |
-| SR9 | CSP `default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'`. No raw HTML rendering in the frontend. HSTS outside development |
+| SR9 | CSP `default-src 'self'; script-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'`. No raw HTML rendering in the frontend. HSTS outside development, also behind a TLS proxy listed in `App:TrustedProxies`, whose forwarded headers are the only ones believed (#12) |
 | SR10 | A closed campaign's items can't change, enforced by a database trigger. The app role has no DDL rights |
 | SR11 | The audit log covers every state change, written in the same transaction, hash-chained. The app role has INSERT and SELECT only. The verification command finds any edited or removed event |
 | SR12 | Decisions use optimistic concurrency (`If-Match`). A stale write gets 409 |

@@ -213,7 +213,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 
 **19. The local stack serves HTTPS too (day 15).**
 - Problem: every cookie is `Secure` with the `__Host-` prefix (decision 5), and ASP.NET Core's anti-forgery refuses plain-HTTP requests when its cookie is `Secure`. A plain `http://localhost` stack can't sign anyone in.
-- Options: relax the cookie rules in a "local" mode; put a TLS proxy in front (needs forwarded headers, #12); or have Kestrel serve HTTPS with a local certificate.
+- Options: relax the cookie rules in a "local" mode; put a TLS proxy in front (forwarded headers are read only from proxies listed in `App:TrustedProxies`, #12); or have Kestrel serve HTTPS with a local certificate.
 - Choice: Kestrel serves `https://localhost:8443` with a self-signed certificate from `scripts/dev-cert.sh` (90 days, `localhost` and `127.0.0.1`). It's mounted read-only at runtime, gitignored, and never in an image. The cookie rules are the same everywhere, so there's no mode in which they're weaker.
 - Cost: the browser warns once. Scripts set `NODE_EXTRA_CA_CERTS` to trust the certificate; Playwright's browser ignores the warning, because it can't be given a CA.
 - Check: CI's smoke test calls `/health/live` with `curl --cacert`, so the certificate is checked, not skipped.
