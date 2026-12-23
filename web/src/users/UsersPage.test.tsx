@@ -1,7 +1,7 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { csrf, fakeApi, me } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import type { User } from './api';
+import type { PendingInvitation, User } from './api';
 
 const admin = me({ email: 'admin@example.test', role: 'admin' });
 const users: User[] = [
@@ -10,11 +10,13 @@ const users: User[] = [
   { id: 'u3', email: 'old@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-02T09:00:00Z' },
 ];
 
+const noInvitations = { status: 200, body: [] };
+
 const row = async (email: string) =>
   within(await screen.findByRole('list', { name: 'Users' })).getByText(email).closest('li') as HTMLElement;
 
 test('an admin sees every user, and their own row can’t be changed here', async () => {
-  fakeApi({ 'GET /auth/me': admin, 'GET /users': { status: 200, body: users } });
+  fakeApi({ 'GET /auth/me': admin, 'GET /invitations': noInvitations, 'GET /users': { status: 200, body: users } });
   renderApp('/users');
 
   const list = await screen.findByRole('list', { name: 'Users' });
@@ -36,6 +38,7 @@ test('changing a role sends only the role and says what happened', async () => {
   const api = fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': () => ({ status: 200, body: current }),
     'PATCH /users/u2': (call) => {
       current = current.map((u) => (u.id === 'u2' ? { ...u, ...(call.body as Partial<User>) } : u));
@@ -57,6 +60,7 @@ test('the server’s refusal is shown in words and the role stays as it was', as
   fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: users },
     'PATCH /users/u2': {
       status: 409,
@@ -80,6 +84,7 @@ test('disabling and enabling send only that', async () => {
   const api = fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: users },
     'PATCH /users/u2': { status: 200, body: { ...users[1], disabledAt: '2026-12-11T00:00:00Z' } },
     'PATCH /users/u3': { status: 200, body: { ...users[2], disabledAt: null } },
@@ -101,6 +106,7 @@ test('an invitation link is shown once, with when it expires', async () => {
   const api = fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: users },
     'POST /invitations': {
       status: 201,
@@ -116,7 +122,7 @@ test('an invitation link is shown once, with when it expires', async () => {
   expect(await screen.findByLabelText('Invitation link')).toHaveValue('https://reviews.example.test/accept#token=abc');
   expect(screen.getByText(/Send this link to new.person@example.test\. It works once, until 2026-12-18 00:00 UTC/)).toBeInTheDocument();
   expect(screen.getByLabelText('Email')).toHaveValue('');
-  expect(api.calls.find((c) => c.path === '/invitations')?.body).toEqual({ email: 'new.person@example.test', role: 'auditor' });
+  expect(api.calls.find((c) => c.method === 'POST' && c.path === '/invitations')?.body).toEqual({ email: 'new.person@example.test', role: 'auditor' });
 
   await user.click(screen.getByRole('button', { name: 'Copy link' }));
   expect(await navigator.clipboard.readText()).toBe('https://reviews.example.test/accept#token=abc');
@@ -127,6 +133,7 @@ test('a bad email is caught first, and an existing account is the server’s ans
   const api = fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: users },
     'POST /invitations': { status: 409, body: { title: 'That email already has an account' } },
   });
@@ -136,7 +143,7 @@ test('a bad email is caught first, and an existing account is the server’s ans
   await user.click(screen.getByRole('button', { name: 'Make an invitation link' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Enter the email address they’ll sign in with.');
   expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true');
-  expect(api.calls.some((c) => c.path === '/invitations')).toBe(false);
+  expect(api.calls.some((c) => c.method === 'POST' && c.path === '/invitations')).toBe(false);
 
   await user.clear(screen.getByLabelText('Email'));
   await user.type(screen.getByLabelText('Email'), 'lead@example.test');
@@ -155,7 +162,7 @@ const withApps: User[] = [
 const resetLink = { link: 'https://reviews.example.test/accept#token=reset', expiresAt: '2026-12-18T09:00:00Z' };
 
 test('a reset is only offered for someone else with an app and an active account', async () => {
-  fakeApi({ 'GET /auth/me': admin, 'GET /users': { status: 200, body: withApps } });
+  fakeApi({ 'GET /auth/me': admin, 'GET /invitations': noInvitations, 'GET /users': { status: 200, body: withApps } });
   renderApp('/users');
 
   expect(within(await row('admin@example.test')).getByRole('button', { name: /Reset authenticator/ })).toBeDisabled();
@@ -169,6 +176,7 @@ test('resetting an admin asks first, then shows the link once and says they can�
   const api = fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': () => ({ status: 200, body: current }),
     'POST /users/u4/totp-reset': () => {
       current = current.map((u) => (u.id === 'u4' ? { ...u, totpEnabled: false } : u));
@@ -201,6 +209,7 @@ test('a member who was reset can still sign in with their password, and the page
   fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: withApps },
     'POST /users/u5/totp-reset': { status: 200, body: resetLink },
   });
@@ -216,6 +225,7 @@ test('cancelling sends nothing, and a refusal is shown in the server’s words',
   const api = fakeApi({
     'GET /auth/me': admin,
     'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: withApps },
     'POST /users/u5/totp-reset': { status: 409, body: { title: 'The user changed while you were resetting them', detail: 'Reload and try again.' } },
   });
@@ -240,4 +250,144 @@ test.each(['auditor', 'member'])('a %s has no users page and asks for nothing', 
   expect(await screen.findByRole('heading', { name: 'No access' })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
   expect(api.calls.some((c) => c.path === '/users')).toBe(false);
+});
+
+const pending: PendingInvitation[] = [
+  {
+    id: 'i1',
+    email: 'wrong@example.test',
+    role: 'admin',
+    reset: false,
+    createdBy: 'u1',
+    createdByEmail: 'admin@example.test',
+    createdAt: '2026-12-20T09:00:00Z',
+    expiresAt: '2026-12-23T09:00:00Z',
+  },
+  {
+    id: 'i2',
+    email: 'lead@example.test',
+    role: 'member',
+    reset: true,
+    createdBy: 'u1',
+    createdByEmail: 'admin@example.test',
+    createdAt: '2026-12-21T09:00:00Z',
+    expiresAt: '2026-12-22T09:00:00Z',
+  },
+  {
+    id: 'i3',
+    email: 'first@example.test',
+    role: 'admin',
+    reset: false,
+    createdBy: null,
+    createdByEmail: null,
+    createdAt: '2026-12-01T09:00:00Z',
+    expiresAt: '2026-12-02T09:00:00Z',
+  },
+];
+
+const pendingRow = async (email: string) =>
+  within(await screen.findByRole('list', { name: 'Pending invitations' })).getByText(email).closest('li') as HTMLElement;
+
+test('pending links are listed with what they are, who sent them and until when they work', async () => {
+  fakeApi({ 'GET /auth/me': admin, 'GET /invitations': { status: 200, body: pending }, 'GET /users': { status: 200, body: users } });
+  renderApp('/users');
+
+  expect(within(await pendingRow('wrong@example.test')).getByText(/Invited as Admin by admin@example.test · works until 2026-12-23 09:00 UTC/)).toBeInTheDocument();
+  expect(within(await pendingRow('lead@example.test')).getByText(/Authenticator reset by admin@example.test/)).toBeInTheDocument();
+  // The bootstrap link has no sender.
+  expect(within(await pendingRow('first@example.test')).getByText(/^Invited as Admin · works until/)).toBeInTheDocument();
+});
+
+test('with nothing pending the page says so', async () => {
+  fakeApi({ 'GET /auth/me': admin, 'GET /invitations': noInvitations, 'GET /users': { status: 200, body: users } });
+  renderApp('/users');
+
+  expect(await screen.findByText('No links are waiting to be used.')).toBeInTheDocument();
+  expect(screen.queryByRole('list', { name: 'Pending invitations' })).not.toBeInTheDocument();
+});
+
+test('revoking asks first, then removes the link from the list', async () => {
+  let current = pending;
+  const api = fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /users': { status: 200, body: users },
+    'GET /invitations': () => ({ status: 200, body: current }),
+    'POST /invitations/i1/revoke': () => {
+      current = current.filter((i) => i.id !== 'i1');
+      return { status: 204 };
+    },
+  });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await pendingRow('wrong@example.test')).getByRole('button', { name: 'Revoke the link for wrong@example.test' }));
+  const confirm = screen.getByRole('group', { name: 'Confirm revoking the link for wrong@example.test' });
+  expect(api.calls.some((c) => c.method === 'POST')).toBe(false);
+  await user.click(within(confirm).getByRole('button', { name: 'Revoke now' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('The invitation for wrong@example.test no longer works.');
+  expect(api.calls.find((c) => c.path === '/invitations/i1/revoke')?.headers['x-xsrf-token']).toBe('csrf-signed-in');
+  await within(await screen.findByRole('list', { name: 'Pending invitations' })).findByText('lead@example.test');
+  expect(screen.queryByText('wrong@example.test')).not.toBeInTheDocument();
+});
+
+test('cancelling a revoke sends nothing', async () => {
+  const api = fakeApi({ 'GET /auth/me': admin, 'GET /invitations': { status: 200, body: pending }, 'GET /users': { status: 200, body: users } });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await pendingRow('lead@example.test')).getByRole('button', { name: 'Revoke the link for lead@example.test' }));
+  await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+  expect(screen.queryByRole('group', { name: /Confirm revoking/ })).not.toBeInTheDocument();
+  expect(api.calls.some((c) => c.method === 'POST')).toBe(false);
+});
+
+test('a link used meanwhile gets the server’s answer and the list refreshes', async () => {
+  let current = pending;
+  fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /users': { status: 200, body: users },
+    'GET /invitations': () => ({ status: 200, body: current }),
+    'POST /invitations/i2/revoke': () => {
+      current = current.filter((i) => i.id !== 'i2');
+      return { status: 404, body: { title: 'No pending invitation with that id', detail: 'It may have been used, expired or revoked already.' } };
+    },
+  });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await pendingRow('lead@example.test')).getByRole('button', { name: 'Revoke the link for lead@example.test' }));
+  await user.click(screen.getByRole('button', { name: 'Revoke now' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('lead@example.test: No pending invitation with that id. It may have been used, expired or revoked already.');
+  await waitFor(() => expect(within(screen.getByRole('list', { name: 'Pending invitations' })).queryByText('lead@example.test')).not.toBeInTheDocument());
+});
+
+test('a new invitation shows up in the pending list', async () => {
+  let current: PendingInvitation[] = [];
+  fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /users': { status: 200, body: users },
+    'GET /invitations': () => ({ status: 200, body: current }),
+    'POST /invitations': () => {
+      current = pending.slice(0, 1).map((i) => ({ ...i, email: 'new@example.test' }));
+      return { status: 201, body: { link: 'https://reviews.example.test/accept#token=abc', expiresAt: '2026-12-23T09:00:00Z' } };
+    },
+  });
+  const { user } = renderApp('/users');
+
+  await screen.findByText('No links are waiting to be used.');
+  await user.type(screen.getByLabelText('Email'), 'new@example.test');
+  await user.click(screen.getByRole('button', { name: 'Make an invitation link' }));
+
+  expect(await pendingRow('new@example.test')).toBeInTheDocument();
+});
+
+test('if the pending list can’t load, the rest of the page still works', async () => {
+  fakeApi({ 'GET /auth/me': admin, 'GET /invitations': { status: 500, body: {} }, 'GET /users': { status: 200, body: users } });
+  renderApp('/users');
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the pending invitations.');
+  expect(await screen.findByRole('list', { name: 'Users' })).toBeInTheDocument();
 });
