@@ -274,6 +274,8 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /auth/login` | anyone | Email + password. Then `POST /auth/totp` when TOTP is on. Lockout after 5 failures for 15 minutes. The same error for an unknown email and a wrong password |
 | `POST /auth/logout` · `GET /auth/me` | signed in | `me` returns id, email, role and the anti-forgery token |
 | `POST /invitations` | Admin | `{ email, role }` → 201 `{ link, expiresAt }`, shown once. 409 if the email has an account. The link is `{PublicUrl}/accept#token=...` |
+| `GET /invitations` | Admin | Pending links only (unused, unexpired, not revoked): id, email, role, whether it's a TOTP reset link, who sent it, when it expires. Never the token |
+| `POST /invitations/{id}/revoke` | Admin | → 204. Moves the link's expiry to now and audits `invitation.revoked`; the link then gets the same 404 as any unusable one. 404 if it was already used, expired or revoked. Accepting an invitation also revokes any other pending invitations for the same email ([#33](https://github.com/AnoushahWasif/access-review/issues/33)) |
 | `POST /invitations/preview` | anyone with a token | `{ token }` → email, role, whether TOTP is required, a server-picked TOTP secret and its sealed enrolment. 404 for unknown, used and expired alike |
 | `POST /invitations/accept` | anyone with a token | `{ token, password, enrolment?, code? }` → 201. Claims the token, creates the user and enrols TOTP in one transaction. Any failure leaves the link usable |
 | `GET /users` · `PATCH /users/{id}` | Admin | Change role or disable. An Admin can't change their own role or disable themselves |

@@ -16,6 +16,8 @@ internal static class InvitationEndpoints
     {
         var invitations = app.MapGroup("/api/v1/invitations");
         invitations.MapPost("", InviteAsync).RequireAuthorization(Policies.Admin);
+        invitations.MapGet("", ListAsync).RequireAuthorization(Policies.Admin);
+        invitations.MapPost("/{id:guid}/revoke", RevokeAsync).RequireAuthorization(Policies.Admin);
         // The token in the body is the credential here; the person has no account yet.
         invitations.MapPost("/preview", PreviewAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
         invitations.MapPost("/accept", AcceptAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
@@ -46,6 +48,24 @@ internal static class InvitationEndpoints
         await transaction.CommitAsync(cancellationToken);
         // Shown once: only the token's hash is kept.
         return Results.Created((string?)null, new InvitationLink(issued.Link, issued.ExpiresAt));
+    }
+
+    private static async Task<IResult> ListAsync(InvitationService invitations, CancellationToken cancellationToken) =>
+        Results.Ok(await invitations.PendingAsync(cancellationToken));
+
+    private static async Task<IResult> RevokeAsync(
+        Guid id, ClaimsPrincipal principal, InvitationService invitations, UserManager<AppUser> users, AppDbContext db,
+        CancellationToken cancellationToken)
+    {
+        var revokedBy = Guid.Parse(users.GetUserId(principal)!);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await invitations.RevokeAsync(id, revokedBy, InvitationService.RevokedByAdmin, cancellationToken))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No pending invitation with that id",
+                detail: "It may have been used, expired or revoked already.");
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> PreviewAsync(
@@ -128,6 +148,7 @@ internal static class InvitationEndpoints
             await users.SetTwoFactorEnabledAsync(user, true);
         }
 
+        await invitations.RevokeOtherInvitationsAsync(invitation, user.Id, cancellationToken);
         await audit.WriteAsync(user.Id, "invitation.accepted", "invitation", invitation.Id,
             new { UserId = user.Id, user.Role, Totp = secret is not null }, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
