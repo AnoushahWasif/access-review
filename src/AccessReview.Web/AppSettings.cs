@@ -17,6 +17,12 @@ internal sealed class AppSettings
     /// </summary>
     public string? SecondFactorKeyPath { get; set; }
 
+    /// <summary>
+    /// Addresses or CIDR networks of the proxies in front of the app. Only these may say, through forwarded
+    /// headers, which client and scheme a request really came from (#12). Empty when Kestrel faces clients directly.
+    /// </summary>
+    public string[] TrustedProxies { get; set; } = [];
+
     public static bool IsValidSecondFactorKey(string? path)
     {
         try

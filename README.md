@@ -117,7 +117,6 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 - **The second-factor key can't be rotated.** TOTP keys are sealed with a key file kept outside the database ([#29](https://github.com/AnoushahWasif/access-review/issues/29)). Losing that file means every TOTP user has to be reset with `reset-totp` and enrol again ([#188](https://github.com/AnoushahWasif/access-review/issues/188)).
 - **GitHub's member API gives no email or last sign-in.** So GitHub accounts are linked to people by hand ([#82](https://github.com/AnoushahWasif/access-review/issues/82)), and they never get the dormant hint.
 - **Known bugs, still open:**
-  - HSTS isn't sent when a proxy terminates TLS in front of the app ([#12](https://github.com/AnoushahWasif/access-review/issues/12)).
   - A login is linked to its person by exact email. An Admin whose login uses a different address from their HR record could be given their own grants to review ([#91](https://github.com/AnoushahWasif/access-review/issues/91)).
   - Job leases aren't renewed, and lease times come from each worker's clock ([#55](https://github.com/AnoushahWasif/access-review/issues/55)).
   - Two GitHub systems can be created for one installation at the same moment ([#83](https://github.com/AnoushahWasif/access-review/issues/83)), and the evidence export blocks audit writes while it reads ([#112](https://github.com/AnoushahWasif/access-review/issues/112)).

@@ -2,7 +2,12 @@
 
 ## Unreleased
 
+### Added
+- Admins can see pending invitations on the Users page and revoke one. Accepting an invitation revokes any other pending one for the same email (#33).
+- A Remediations page: owners mark their removals done, and Admins hand one to a new owner, with a recorded reason, when its owner was disabled or is missing (#103).
+
 ### Fixed
+- Behind a proxy that ends TLS, HSTS is now sent and the sign-in rate limit counts each client, not the proxy. Forwarded headers are read only from the addresses in `App:TrustedProxies` (#12).
 - `migrate` no longer waits forever when another run holds the migration lock (a hung migration, or a killed client whose session Postgres hasn't closed yet). It gives up after 2 minutes, or `Migrate__LockWaitSeconds`, with "Another migration is running" and exit code 1 (#20).
 
 ## 1.0.0 - 2026-12-17

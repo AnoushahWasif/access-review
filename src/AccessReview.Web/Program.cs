@@ -42,6 +42,8 @@ builder.Services.AddOptions<AppSettings>()
         "App:TimeZone must be an IANA time zone id such as Europe/London, or unset for UTC.")
     .Validate(settings => AppSettings.IsValidSecondFactorKey(settings.SecondFactorKeyPath),
         "App:SecondFactorKeyPath must name a readable file holding 32 random bytes in base64 (scripts/dev-cert.sh writes one for local runs).")
+    .Validate(settings => ProxyHeaders.IsValid(settings.TrustedProxies),
+        "App:TrustedProxies must list proxy IP addresses or CIDR networks such as 10.0.0.0/24. A /0 network would trust every client.")
     .ValidateOnStart();
 builder.Services.AddSingleton(provider => new OrgCalendar(
     OrgCalendar.FindZone(provider.GetRequiredService<IOptions<AppSettings>>().Value.TimeZone)!,
@@ -66,6 +68,8 @@ if (args is ["reset-totp", ..])
 SecretFile.WarnIfShared(app.Logger, builder.Configuration["App:SecondFactorKeyPath"], "App:SecondFactorKeyPath");
 SecretFile.WarnIfShared(app.Logger, builder.Configuration["Kestrel:Certificates:Default:KeyPath"], "Kestrel:Certificates:Default:KeyPath");
 
+// First, so everything after it (HSTS, the rate limits, logs) sees the real client and scheme.
+app.UseTrustedProxyHeaders(builder.Configuration.GetSection(ProxyHeaders.Setting).Get<string[]>());
 app.UseSecurityHeaders();
 if (!app.Environment.IsDevelopment())
 {
