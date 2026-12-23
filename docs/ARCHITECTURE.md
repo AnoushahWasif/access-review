@@ -297,8 +297,9 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `GET /reviews/items` | any member | Only my items: `?campaignId=&state=open\|decided&page=` |
 | `PUT /reviews/items/{id}/decision` | the assigned reviewer | `{ "decision": "keep" \| "revoke", "reason": "..." }` with `If-Match: <etag>` → 200 + new etag. 404 if not mine. 409 if stale or closed. 422 if the reason is missing |
 | `POST /reviews/items/bulk-keep` | the assigned reviewer | `{ "itemIds": [...] }` (≤ 200) → all or nothing. 422 names the flagged items |
-| `GET /remediations` | Admin, Auditor, owner | Owners see their own |
+| `GET /remediations` | Admin, Auditor, owner | Owners see their own. `needsOwner` is true for an open one with no owner or a disabled owner, which nobody could mark done |
 | `POST /remediations/{id}/done` | the system owner | → `marked_done`. Only a sync can make it `verified` |
+| `PUT /remediations/{id}/owner` | Admin | `{ ownerUserId, reason }` → the new owner, an enabled Admin or member who isn't the person losing the access. Audited as `remediation.reassigned`. 409 once verified ([#103](https://github.com/AnoushahWasif/access-review/issues/103)) |
 | `GET /campaigns/{id}/evidence` | Admin, Auditor | Closed campaigns only → `application/zip` |
 | `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | Each event carries `actorEmail`, `targetEmail` when the target is a user or an invitation, and `dataEmails` for the data fields that hold user ids (an owner change's and a reassignment's `from` and `to`, an accepted invitation's `userId`). Looked up when read, never stored in the log |
 | `GET /health/live` · `GET /health/ready` | anyone | No details beyond up or down |
