@@ -3,7 +3,20 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
-import { changeUser, fetchUsers, inviteUser, resetAuthenticator, roleLabel, usersKey, type InvitationLink, type User } from './api';
+import {
+  changeUser,
+  fetchInvitations,
+  fetchUsers,
+  invitationsKey,
+  inviteUser,
+  resetAuthenticator,
+  revokeInvitation,
+  roleLabel,
+  usersKey,
+  type InvitationLink,
+  type PendingInvitation,
+  type User,
+} from './api';
 
 const roles = Object.keys(roleLabel) as User['role'][];
 
@@ -41,6 +54,7 @@ export function UsersPage() {
     onSuccess: async (link, user) => {
       setResetIssued({ ...link, user });
       await queryClient.invalidateQueries({ queryKey: usersKey });
+      await queryClient.invalidateQueries({ queryKey: invitationsKey });
     },
     onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
   });
@@ -97,6 +111,8 @@ export function UsersPage() {
           ))}
         </ul>
       )}
+
+      <PendingInvitations />
 
       <InviteForm />
     </>
@@ -199,6 +215,100 @@ function UserRow({
   );
 }
 
+function PendingInvitations() {
+  const headingId = useId();
+  const queryClient = useQueryClient();
+  const { data: invitations, isPending, isError } = useQuery({ queryKey: invitationsKey, queryFn: fetchInvitations });
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  const revoke = useMutation({
+    mutationFn: (invitation: PendingInvitation) => revokeInvitation(invitation.id),
+    onMutate: () => setNotice(null),
+    onSuccess: (_, invitation) =>
+      setNotice({ kind: 'done', text: `The ${invitation.reset ? 'authenticator reset link' : 'invitation'} for ${invitation.email} no longer works.` }),
+    onError: (error, invitation) => setNotice({ kind: 'failed', text: `${invitation.email}: ${problemText(error)}` }),
+    // Either way the list may be out of date: a 404 means the link was used or expired meanwhile.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: invitationsKey }),
+  });
+
+  return (
+    <section aria-labelledby={headingId} className="mt-8">
+      <h2 id={headingId} className="text-lg font-semibold">
+        Pending invitations
+      </h2>
+      <p className="mt-1 text-sm text-slate-700">
+        Links sent but not used yet. Revoke one sent to the wrong address or with the wrong role: it stops working at once.
+      </p>
+      {isPending && <p className="mt-2">Loading invitations…</p>}
+      {isError && (
+        <p role="alert" className="mt-2">
+          Couldn’t load the pending invitations. Reload the page to try again.
+        </p>
+      )}
+      {notice?.kind === 'done' && (
+        <p role="status" className="mt-2">
+          {notice.text}
+        </p>
+      )}
+      {notice?.kind === 'failed' && (
+        <p role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-red-900">
+          {notice.text}
+        </p>
+      )}
+      {invitations?.length === 0 && <p className="mt-2">No links are waiting to be used.</p>}
+      {invitations && invitations.length > 0 && (
+        <ul aria-label="Pending invitations" className="mt-2 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
+          {invitations.map((invitation) => {
+            const busy = revoke.isPending && revoke.variables.id === invitation.id;
+            return (
+              <li key={invitation.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="font-medium break-words">{invitation.email}</p>
+                  <p className="text-sm text-slate-700">
+                    {invitation.reset ? 'Authenticator reset' : `Invited as ${roleLabel[invitation.role]}`}
+                    {invitation.createdByEmail && ` by ${invitation.createdByEmail}`} · works until {formatTime(invitation.expiresAt)}
+                  </p>
+                </div>
+                {confirming !== invitation.id ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirming(invitation.id)}
+                    aria-label={`Revoke the link for ${invitation.email}`}
+                    className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
+                  >
+                    Revoke
+                  </button>
+                ) : (
+                  <div role="group" aria-label={`Confirm revoking the link for ${invitation.email}`} className="basis-full rounded border border-amber-600 bg-amber-50 p-3">
+                    <p>The link stops working now. To let them in later, send a new invitation.</p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirming(null);
+                          revoke.mutate(invitation);
+                        }}
+                        className="min-h-11 rounded bg-blue-800 px-3 font-medium text-white"
+                      >
+                        Revoke now
+                      </button>
+                      <button type="button" onClick={() => setConfirming(null)} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function InviteForm() {
   const ids = { heading: useId(), email: useId(), role: useId(), error: useId() };
   const [email, setEmail] = useState('');
@@ -206,16 +316,18 @@ function InviteForm() {
   const [problem, setProblem] = useState<string | null>(null);
   const [issued, setIssued] = useState<(InvitationLink & { email: string }) | null>(null);
 
+  const queryClient = useQueryClient();
   const invite = useMutation({
     mutationFn: inviteUser,
     onMutate: () => {
       setProblem(null);
       setIssued(null);
     },
-    // Nothing to refresh: the account only exists once the link is accepted.
-    onSuccess: (link, sent) => {
+    // The account only exists once the link is accepted; until then it's a pending invitation.
+    onSuccess: async (link, sent) => {
       setIssued({ ...link, email: sent.email });
       setEmail('');
+      await queryClient.invalidateQueries({ queryKey: invitationsKey });
     },
     onError: (error) => setProblem(problemText(error)),
   });
