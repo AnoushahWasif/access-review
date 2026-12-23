@@ -11,7 +11,8 @@ public sealed class Remediation
     public required Guid CampaignItemId { get; init; }
     public required Guid GrantId { get; init; }
     public string Status { get; set; } = Open;
-    public Guid? OwnerUserId { get; init; }
+    /// <summary>The system owner at close time; an Admin can hand it to someone else (#103).</summary>
+    public Guid? OwnerUserId { get; set; }
     public required DateOnly DueOn { get; init; }
     public DateTimeOffset? MarkedDoneAt { get; set; }
     public DateTimeOffset? VerifiedAt { get; set; }
