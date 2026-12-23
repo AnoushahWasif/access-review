@@ -6,6 +6,7 @@ using AccessReview.Core.Accounts;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using AccessReview.Web.Accounts;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -375,6 +376,204 @@ public sealed class InvitationTests(PostgresFixture postgres)
         using var invite = await InviteAsync(admin, "admin@example.test", Roles.Member);
 
         Assert.Equal(HttpStatusCode.Conflict, invite.StatusCode);
+    }
+
+    private static async Task<JsonElement> PendingAsync(HttpClient admin)
+    {
+        using var response = await admin.GetAsync(Browsing.Url("/api/v1/invitations"), Ct);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return await response.JsonAsync();
+    }
+
+    private static Guid IdOf(JsonElement pending, string email) =>
+        pending.EnumerateArray().Single(i => i.GetProperty("email").GetString() == email).GetProperty("id").GetGuid();
+
+    private static async Task<HttpResponseMessage> RevokeAsync(HttpClient admin, Guid id) =>
+        await admin.PostJsonAsync($"/api/v1/invitations/{id}/revoke", new { }, await admin.SignedInCsrfAsync());
+
+    private static async Task<string> InviteTokenAsync(HttpClient admin, string email, string role = Roles.Member)
+    {
+        using var invite = await InviteAsync(admin, email, role);
+        Assert.Equal(HttpStatusCode.Created, invite.StatusCode);
+        return TokenFrom((await invite.JsonAsync()).GetProperty("link").GetString()!);
+    }
+
+    private static async Task<string> PreviewAnswerAsync(HttpClient browser, string token)
+    {
+        using var response = await PreviewAsync(browser, token);
+        if (response.StatusCode == HttpStatusCode.OK)
+        {
+            return "200";
+        }
+        var body = await response.JsonAsync();
+        return $"{(int)response.StatusCode} {body.GetProperty("title")} {body.GetProperty("detail")}";
+    }
+
+    [Fact]
+    public async Task TheListShowsOnlyPendingLinksAndNeverTheirTokens()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var dev = await InviteTokenAsync(admin, "dev@example.test");
+        var ops = await InviteTokenAsync(admin, "ops@example.test", Roles.Auditor);
+        var used = await InviteTokenAsync(admin, "used@example.test");
+        await InviteTokenAsync(admin, "late@example.test");
+        using var browser = app.Browser();
+        using (var accepted = await AcceptAsync(browser, used, Password))
+        {
+            Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        }
+        await using (var connection = await app.Db.OpenAsAppAsync())
+        await using (var expire = new NpgsqlCommand(
+            "UPDATE invitations SET expires_at = now() - interval '1 minute' WHERE email = 'late@example.test'", connection))
+        {
+            await expire.ExecuteNonQueryAsync(Ct);
+        }
+
+        using var response = await admin.GetAsync(Browsing.Url("/api/v1/invitations"), Ct);
+        var raw = await response.Content.ReadAsStringAsync(Ct);
+        var pending = JsonDocument.Parse(raw).RootElement.EnumerateArray().ToList();
+
+        Assert.Equal(new string?[] { "dev@example.test", "ops@example.test" }, pending.Select(i => i.GetProperty("email").GetString()));
+        Assert.Equal(new string?[] { Roles.Member, Roles.Auditor }, pending.Select(i => i.GetProperty("role").GetString()));
+        Assert.All(pending, i => Assert.False(i.GetProperty("reset").GetBoolean()));
+        Assert.All(pending, i => Assert.Equal("admin@example.test", i.GetProperty("createdByEmail").GetString()));
+        Assert.DoesNotContain(dev, raw, StringComparison.Ordinal);
+        Assert.DoesNotContain(ops, raw, StringComparison.Ordinal);
+        Assert.DoesNotContain("token", raw, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ARevokedLinkStopsWorkingAndLooksLikeAnyOtherUnusableLink()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var adminId = (await (await admin.MeAsync()).JsonAsync()).GetProperty("id").GetGuid();
+        var token = await InviteTokenAsync(admin, "wrong@example.test", Roles.Admin);
+        var id = IdOf(await PendingAsync(admin), "wrong@example.test");
+        using var browser = app.Browser();
+        Assert.Equal("200", await PreviewAnswerAsync(browser, token));
+
+        using (var revoke = await RevokeAsync(admin, id))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        }
+
+        var answer = await PreviewAnswerAsync(browser, token);
+        Assert.StartsWith("404 ", answer, StringComparison.Ordinal);
+        Assert.Equal(await PreviewAnswerAsync(browser, InvitationToken.New()), answer);
+        using (var accept = await AcceptAsync(browser, token, Password))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, accept.StatusCode);
+        }
+        Assert.Empty((await PendingAsync(admin)).EnumerateArray());
+
+        var revoked = (await ChainAsync(app.Db)).Single(e => e.Action == "invitation.revoked");
+        Assert.Equal((adminId, id), (revoked.ActorUserId!.Value, revoked.TargetId!.Value));
+        var data = JsonDocument.Parse(revoked.Data).RootElement;
+        Assert.Equal(InvitationService.RevokedByAdmin, data.GetProperty("reason").GetString());
+        Assert.Equal(Roles.Admin, data.GetProperty("role").GetString());
+        Assert.DoesNotContain("wrong@example.test", revoked.Data, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task OnlyAPendingLinkCanBeRevoked()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var used = await InviteTokenAsync(admin, "used@example.test");
+        await InviteTokenAsync(admin, "twice@example.test");
+        var pending = await PendingAsync(admin);
+        var (usedId, twiceId) = (IdOf(pending, "used@example.test"), IdOf(pending, "twice@example.test"));
+        using var browser = app.Browser();
+        using (await AcceptAsync(browser, used, Password))
+        {
+        }
+
+        using var first = await RevokeAsync(admin, twiceId);
+        using var second = await RevokeAsync(admin, twiceId);
+        using var afterUse = await RevokeAsync(admin, usedId);
+        using var unknown = await RevokeAsync(admin, Guid.CreateVersion7());
+
+        Assert.Equal(HttpStatusCode.NoContent, first.StatusCode);
+        Assert.Equal(
+            new[] { HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound },
+            new[] { second.StatusCode, afterUse.StatusCode, unknown.StatusCode });
+        Assert.Single((await ChainAsync(app.Db)).Where(e => e.Action == "invitation.revoked"));
+    }
+
+    [Fact]
+    public async Task AcceptingOneInvitationRevokesTheOthersForTheSameEmail()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var first = await InviteTokenAsync(admin, "dev@example.test");
+        var second = await InviteTokenAsync(admin, "DEV@example.test", Roles.Auditor);
+        await InviteTokenAsync(admin, "other@example.test");
+        var secondId = IdOf(await PendingAsync(admin), "DEV@example.test");
+        using var browser = app.Browser();
+
+        using (var accepted = await AcceptAsync(browser, first, Password))
+        {
+            Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        }
+
+        // Before #33 this link stayed usable and could only fail with DuplicateEmail.
+        Assert.StartsWith("404 ", await PreviewAnswerAsync(browser, second), StringComparison.Ordinal);
+        Assert.Equal(new string?[] { "other@example.test" },
+            (await PendingAsync(admin)).EnumerateArray().Select(i => i.GetProperty("email").GetString()));
+        var events = await ChainAsync(app.Db);
+        var accepted = events.Single(e => e.Action == "invitation.accepted");
+        var revoked = events.Single(e => e.Action == "invitation.revoked");
+        Assert.Equal((accepted.ActorUserId, secondId), (revoked.ActorUserId, revoked.TargetId!.Value));
+        Assert.Equal(InvitationService.AnotherAccepted,
+            JsonDocument.Parse(revoked.Data).RootElement.GetProperty("reason").GetString());
+    }
+
+    [Fact]
+    public async Task AFailedAcceptLeavesTheOtherInvitationsAlone()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var first = await InviteTokenAsync(admin, "dev@example.test");
+        var second = await InviteTokenAsync(admin, "dev@example.test");
+        using var browser = app.Browser();
+
+        using (var weak = await AcceptAsync(browser, first, "short"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+        }
+
+        Assert.Equal("200", await PreviewAnswerAsync(browser, second));
+        Assert.Equal(2, (await PendingAsync(admin)).GetArrayLength());
+        Assert.DoesNotContain(await ChainAsync(app.Db), e => e.Action == "invitation.revoked");
+    }
+
+    [Fact]
+    public async Task ARevokeAndAnAcceptAtTheSameMomentCannotBothWin()
+    {
+        await using var app = await StartAsync();
+        using var admin = await SignedInAdminAsync(app);
+        var token = await InviteTokenAsync(admin, "race@example.test");
+        var id = IdOf(await PendingAsync(admin), "race@example.test");
+        using var browser = app.Browser();
+        var csrf = await admin.SignedInCsrfAsync();
+        var acceptCsrf = await browser.CsrfAsync();
+
+        var revoking = admin.PostJsonAsync($"/api/v1/invitations/{id}/revoke", new { }, csrf);
+        var accepting = browser.PostJsonAsync(
+            "/api/v1/invitations/accept", new { token, password = Password, enrolment = (string?)null, code = (string?)null }, acceptCsrf);
+        using var revoke = await revoking;
+        using var accept = await accepting;
+
+        var revokeWon = revoke.StatusCode == HttpStatusCode.NoContent;
+        var acceptWon = accept.StatusCode == HttpStatusCode.Created;
+        Assert.True(revokeWon ^ acceptWon, $"revoke {(int)revoke.StatusCode}, accept {(int)accept.StatusCode}");
+        await using var context = Context(app.Db);
+        Assert.Equal(acceptWon, await context.Users.AnyAsync(u => u.NormalizedEmail == "RACE@EXAMPLE.TEST", Ct));
+        var events = await ChainAsync(app.Db);
+        Assert.Equal(revokeWon, events.Any(e => e.Action == "invitation.revoked"));
+        Assert.Equal(acceptWon, events.Any(e => e.Action == "invitation.accepted"));
     }
 
     [Theory]
