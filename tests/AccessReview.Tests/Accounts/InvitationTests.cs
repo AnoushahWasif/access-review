@@ -434,8 +434,8 @@ public sealed class InvitationTests(PostgresFixture postgres)
         var raw = await response.Content.ReadAsStringAsync(Ct);
         var pending = JsonDocument.Parse(raw).RootElement.EnumerateArray().ToList();
 
-        Assert.Equal(new string?[] { "dev@example.test", "ops@example.test" }, pending.Select(i => i.GetProperty("email").GetString()));
-        Assert.Equal(new string?[] { Roles.Member, Roles.Auditor }, pending.Select(i => i.GetProperty("role").GetString()));
+        Assert.Equal("dev@example.test ops@example.test", string.Join(' ', pending.Select(i => i.GetProperty("email").GetString())));
+        Assert.Equal($"{Roles.Member} {Roles.Auditor}", string.Join(' ', pending.Select(i => i.GetProperty("role").GetString())));
         Assert.All(pending, i => Assert.False(i.GetProperty("reset").GetBoolean()));
         Assert.All(pending, i => Assert.Equal("admin@example.test", i.GetProperty("createdByEmail").GetString()));
         Assert.DoesNotContain(dev, raw, StringComparison.Ordinal);
@@ -520,12 +520,12 @@ public sealed class InvitationTests(PostgresFixture postgres)
 
         // Before #33 this link stayed usable and could only fail with DuplicateEmail.
         Assert.StartsWith("404 ", await PreviewAnswerAsync(browser, second), StringComparison.Ordinal);
-        Assert.Equal(new string?[] { "other@example.test" },
-            (await PendingAsync(admin)).EnumerateArray().Select(i => i.GetProperty("email").GetString()));
+        Assert.Equal("other@example.test",
+            Assert.Single((await PendingAsync(admin)).EnumerateArray()).GetProperty("email").GetString());
         var events = await ChainAsync(app.Db);
-        var accepted = events.Single(e => e.Action == "invitation.accepted");
+        var acceptance = events.Single(e => e.Action == "invitation.accepted");
         var revoked = events.Single(e => e.Action == "invitation.revoked");
-        Assert.Equal((accepted.ActorUserId, secondId), (revoked.ActorUserId, revoked.TargetId!.Value));
+        Assert.Equal((acceptance.ActorUserId, secondId), (revoked.ActorUserId, revoked.TargetId!.Value));
         Assert.Equal(InvitationService.AnotherAccepted,
             JsonDocument.Parse(revoked.Data).RootElement.GetProperty("reason").GetString());
     }
