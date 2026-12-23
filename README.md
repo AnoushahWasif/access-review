@@ -26,6 +26,7 @@ All data in the screenshots is synthetic (every address is under `example.test`)
   - Open items become "not reviewed", never kept.
   - Every revoke becomes a remediation for the system owner, due in 14 days.
   - The next sync marks it verified when the grant is gone, or reopens it when "done" was claimed but the access is still there.
+  - The Remediations page shows owners their removals to mark done. Admins hand one to a new owner, with a reason, when its owner was disabled.
 - **A hash-chained audit log:** an edited, deleted or reordered event is detected at that event. Auditors can check the chain from the app.
 - **The evidence ZIP for auditors** holds the items, remediations, audit events, reviewer pace and reassignments, plus a manifest with each file's hash and the chain's head. `scripts/verify_evidence.py` checks a pack offline with plain Python ([how](docs/AUDIT_HASH.md)). CSV cells starting with `=`, `+`, `-` or `@` are defused for spreadsheets.
 
@@ -118,7 +119,6 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 - **Known bugs, still open:**
   - HSTS isn't sent when a proxy terminates TLS in front of the app ([#12](https://github.com/AnoushahWasif/access-review/issues/12)).
   - A login is linked to its person by exact email. An Admin whose login uses a different address from their HR record could be given their own grants to review ([#91](https://github.com/AnoushahWasif/access-review/issues/91)).
-  - There's no Remediations page yet: owners mark removals done, and Admins hand stuck ones to a new owner, through the API only ([#103](https://github.com/AnoushahWasif/access-review/issues/103)).
   - Job leases aren't renewed, and lease times come from each worker's clock ([#55](https://github.com/AnoushahWasif/access-review/issues/55)).
   - Two GitHub systems can be created for one installation at the same moment ([#83](https://github.com/AnoushahWasif/access-review/issues/83)), and the evidence export blocks audit writes while it reads ([#112](https://github.com/AnoushahWasif/access-review/issues/112)).
 - **Not built:** email reminders, single sign-on with the company's identity provider, passkeys, two-person approval for sensitive admin actions, and anchoring the audit chain's head outside the database ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7), [#3](https://github.com/AnoushahWasif/access-review/issues/3), [#4](https://github.com/AnoushahWasif/access-review/issues/4)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
