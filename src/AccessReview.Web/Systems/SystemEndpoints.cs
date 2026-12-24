@@ -75,10 +75,13 @@ internal static class SystemEndpoints
         {
             await db.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } unique)
         {
-            // The unique index decides, so two admins creating the same name at once can't both win.
-            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "A system with that name exists");
+            // The unique indexes decide, so two admins creating the same system at once can't both win (#83).
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: unique.ConstraintName == "systems_one_per_installation"
+                    ? "That GitHub installation already has a system"
+                    : "A system with that name exists");
         }
         await audit.WriteAsync(Guid.Parse(users.GetUserId(principal)!), "system.created", "system", system.Id,
             new { system.Name, system.Kind }, cancellationToken);

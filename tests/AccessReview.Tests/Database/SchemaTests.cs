@@ -242,6 +242,41 @@ public sealed class SchemaTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task OneGithubInstallationHasOneSystem()
+    {
+        var db = await (await postgres.CreateDatabaseAsync()).MigrateAsync();
+        await using var app = await db.OpenAsAppAsync();
+        const string github = "INSERT INTO systems (id, name, kind, github_installation_id) VALUES ($1, $2, 'github', 42)";
+        const string csv = "INSERT INTO systems (id, name, kind) VALUES ($1, $2, 'csv')";
+
+        await Sql.ExecAsync(app, github, Guid.CreateVersion7(), "GitHub org");
+        Assert.Equal(UniqueViolation, await Sql.RefusedAsync(app, github, Guid.CreateVersion7(), "GitHub org again"));
+        // CSV systems have no installation, and any number of them is fine.
+        await Sql.ExecAsync(app, csv, Guid.CreateVersion7(), "Slack");
+        await Sql.ExecAsync(app, csv, Guid.CreateVersion7(), "AWS IAM");
+    }
+
+    // A database that already has the duplicate #83 allowed can't take the index. The migration says which
+    // installation, instead of Postgres's bare "could not create unique index".
+    [Fact]
+    public async Task MigrationNamesAnInstallationThatAlreadyHasTwoSystems()
+    {
+        var db = await postgres.CreateDatabaseAsync();
+        await using var migrator = await db.OpenAsMigratorAsync();
+        var ct = TestContext.Current.CancellationToken;
+        var all = MigrationScripts.Embedded();
+        await MigrationRunner.ApplyAsync(migrator, all.Where(m => m.FileName != "0010_one_system_per_installation.sql").ToList(), ct);
+        const string github = "INSERT INTO systems (id, name, kind, github_installation_id) VALUES ($1, $2, 'github', 42)";
+        await Sql.ExecAsync(migrator, github, Guid.CreateVersion7(), "GitHub org");
+        await Sql.ExecAsync(migrator, github, Guid.CreateVersion7(), "GitHub org again");
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => MigrationRunner.ApplyAsync(migrator, all, ct));
+
+        Assert.Equal("GitHub installation 42 has more than one system", error.MessageText);
+        Assert.StartsWith("Keep one system per installation", error.Hint, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task EmbeddedMigrationsApplyOnceAndThenAreUpToDate()
     {
         var db = await postgres.CreateDatabaseAsync();
@@ -251,7 +286,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         var first = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
         var second = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
 
-        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql 0005_audit_events.sql 0006_jobs.sql 0007_uploads.sql 0008_campaign_snapshot.sql 0009_totp_reset.sql", string.Join(' ', first.Select(m => m.FileName)));
+        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql 0005_audit_events.sql 0006_jobs.sql 0007_uploads.sql 0008_campaign_snapshot.sql 0009_totp_reset.sql 0010_one_system_per_installation.sql", string.Join(' ', first.Select(m => m.FileName)));
         Assert.Empty(second);
     }
 }

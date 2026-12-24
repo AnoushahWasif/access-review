@@ -119,7 +119,7 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 - **Known bugs, still open:**
   - A login is linked to its person by exact email. An Admin whose login uses a different address from their HR record could be given their own grants to review ([#91](https://github.com/AnoushahWasif/access-review/issues/91)).
   - Job leases aren't renewed, and lease times come from each worker's clock ([#55](https://github.com/AnoushahWasif/access-review/issues/55)).
-  - Two GitHub systems can be created for one installation at the same moment ([#83](https://github.com/AnoushahWasif/access-review/issues/83)), and the evidence export blocks audit writes while it reads ([#112](https://github.com/AnoushahWasif/access-review/issues/112)).
+  - The evidence export blocks audit writes while it reads ([#112](https://github.com/AnoushahWasif/access-review/issues/112)).
 - **Not built:** email reminders, single sign-on with the company's identity provider, passkeys, two-person approval for sensitive admin actions, and anchoring the audit chain's head outside the database ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7), [#3](https://github.com/AnoushahWasif/access-review/issues/3), [#4](https://github.com/AnoushahWasif/access-review/issues/4)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
 - **Testing and deployment:**
   - Only Chromium is tested.

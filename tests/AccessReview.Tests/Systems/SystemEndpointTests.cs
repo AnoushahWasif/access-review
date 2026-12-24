@@ -94,6 +94,52 @@ public sealed class SystemEndpointTests(PostgresFixture postgres)
         Assert.Equal("system.created", Assert.Single(await ChainAsync(app.Db)).Action);
     }
 
+    [Fact]
+    public async Task ASecondSystemForOneInstallationIsAConflict()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+
+        using var first = await CreateAsync(admin, new { name = "GitHub org", kind = "github", installationId = 42 });
+        using var second = await CreateAsync(admin, new { name = "GitHub org again", kind = "github", installationId = 42 });
+
+        Assert.Equal((HttpStatusCode.Created, HttpStatusCode.Conflict), (first.StatusCode, second.StatusCode));
+        Assert.Equal("That GitHub installation already has a system", (await second.JsonAsync()).GetProperty("title").GetString());
+    }
+
+    // Both can pass the endpoint's own check at once (#83); the unique index lets only one in.
+    [Fact]
+    public async Task TwoAdminsCreatingOneInstallationAtOnceGetOneSystem()
+    {
+        await using var app = await StartAsync();
+        using var one = await AdminAsync(app);
+        var (_, key) = await app.CreateUserAsync("admin2@example.test", Roles.Admin, totp: true);
+        using var two = app.Browser();
+        await two.SignInAsync("admin2@example.test", key);
+
+        var responses = await Task.WhenAll(
+            CreateAsync(one, new { name = "GitHub org", kind = "github", installationId = 42 }),
+            CreateAsync(two, new { name = "GitHub org too", kind = "github", installationId = 42 }));
+
+        try
+        {
+            var codes = responses.Select(r => r.StatusCode).Order().ToArray();
+            Assert.Equal((HttpStatusCode.Created, HttpStatusCode.Conflict), (codes[0], codes[1]));
+            var conflict = responses.Single(r => r.StatusCode == HttpStatusCode.Conflict);
+            Assert.Equal("That GitHub installation already has a system", (await conflict.JsonAsync()).GetProperty("title").GetString());
+            await using var context = Context(app.Db);
+            Assert.Equal(1, await context.Systems.CountAsync(Ct));
+            Assert.Equal("system.created", Assert.Single(await ChainAsync(app.Db)).Action);
+        }
+        finally
+        {
+            foreach (var response in responses)
+            {
+                response.Dispose();
+            }
+        }
+    }
+
     [Theory]
     [InlineData("", "csv")]
     [InlineData("GitHub", "github")]
