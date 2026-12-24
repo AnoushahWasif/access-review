@@ -35,15 +35,9 @@ public sealed partial class AuditLog(AppDbContext db, TimeProvider time)
                 throw new ArgumentException("Audit data refers to people by id, never by email.", nameof(data));
             }
         }
-        if (db.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException(
-                "Write audit events inside the transaction that makes the change, so neither can commit without the other.");
-        }
-
         // Held until the caller commits: the next writer reads this event's hash only once it's
         // committed, so the chain stays one line however many requests write at once.
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215316)", cancellationToken);
+        await LockAsync(cancellationToken);
         var prev = await db.AuditEvents.OrderByDescending(e => e.Seq).Select(e => e.Hash)
             .FirstOrDefaultAsync(cancellationToken) ?? AuditHash.Genesis();
 
@@ -62,6 +56,21 @@ public sealed partial class AuditLog(AppDbContext db, TimeProvider time)
         db.AuditEvents.Add(e);
         await db.SaveChangesAsync(cancellationToken);
         return e;
+    }
+
+    /// <summary>
+    /// Takes the lock every audit write holds until its transaction commits. Every change writes its event under
+    /// it, so once a caller holds it nothing else commits, and it can check what changed before writing (#112).
+    /// Taking it again in the same transaction, as <see cref="WriteAsync"/> does, returns at once.
+    /// </summary>
+    public async Task LockAsync(CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "Write audit events inside the transaction that makes the change, so neither can commit without the other.");
+        }
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215316)", cancellationToken);
     }
 
     private static bool HasEmailField(JsonElement element) => element.ValueKind switch

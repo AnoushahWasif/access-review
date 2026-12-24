@@ -4,14 +4,17 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using AccessReview.Core;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Csv;
+using AccessReview.Core.Database;
 using AccessReview.Core.Evidence;
 using AccessReview.Core.Systems;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
 using AccessReview.Tests.Reviews;
+using Microsoft.EntityFrameworkCore;
 using static AccessReview.Tests.Audit.AuditDb;
 using static AccessReview.Tests.Reviews.ReviewSetup;
 
@@ -50,7 +53,12 @@ public sealed class EvidenceTests(PostgresFixture postgres)
         Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
         Assert.True(response.Headers.CacheControl?.NoStore);
         Assert.Equal($"evidence-{s.Campaign}.zip", response.Content.Headers.ContentDisposition?.FileName);
-        using var zip = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync(Ct)));
+        return await UnzipAsync(await response.Content.ReadAsByteArrayAsync(Ct));
+    }
+
+    private static async Task<Dictionary<string, byte[]>> UnzipAsync(byte[] bytes)
+    {
+        using var zip = new ZipArchive(new MemoryStream(bytes));
         var files = new Dictionary<string, byte[]>();
         foreach (var entry in zip.Entries)
         {
@@ -155,6 +163,105 @@ public sealed class EvidenceTests(PostgresFixture postgres)
             Assert.Equal(Convert.ToHexStringLower(live.Hash), line.GetProperty("hash").GetString());
             Assert.Equal(Convert.ToHexStringLower(live.PrevHash), line.GetProperty("prevHash").GetString());
         }
+    }
+
+    private static EvidencePack PackFor(AppDbContext context) =>
+        new(context, new AuditLog(context, TimeProvider.System), new OrgCalendar(TimeZoneInfo.Utc, TimeProvider.System));
+
+    private static List<JsonElement> Lines(Dictionary<string, byte[]> files) =>
+        [.. Text(files, EvidencePack.AuditEvents).Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonDocument.Parse(l).RootElement)];
+
+    private static async Task WriteEventAsync(ReviewSetup s, string action, string targetType, Guid target, CancellationToken ct)
+    {
+        await using var other = Context(s.App.Db);
+        await using var transaction = await other.Database.BeginTransactionAsync(ct);
+        await new AuditLog(other, TimeProvider.System).WriteAsync(s.AdminId, action, targetType, target, new { }, ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    // #112: the pack is read without the audit lock, so other writes go ahead meanwhile. One that touches
+    // this campaign makes the export read again, so the pack still describes one moment.
+    [Fact]
+    public async Task AChangeWhileThePackIsReadDoesntWaitAndIsntLeftOut()
+    {
+        await using var s = await CreateAsync(postgres);
+        await DecideAllAndCloseAsync(s);
+        await using var context = Context(s.App.Db);
+        var remediation = await context.Remediations.AsNoTracking().OrderBy(r => r.Id).Select(r => r.Id).FirstAsync(Ct);
+        var pack = PackFor(context);
+        var attempts = new List<int>();
+        pack.WhileReading = async (attempt, ct) =>
+        {
+            attempts.Add(attempt);
+            if (attempt == 1)
+            {
+                // Under the lock this would wait for the export, which is waiting for it.
+                var done = PostAsync(s.Admin, $"/api/v1/remediations/{remediation}/done", new { });
+                Assert.Same(done, await Task.WhenAny(done, Task.Delay(TimeSpan.FromSeconds(10), ct)));
+                using var response = await done;
+                Is(HttpStatusCode.OK, response);
+            }
+        };
+
+        var export = await pack.ExportAsync(s.Campaign, s.AdminId, Ct);
+
+        Assert.Equal("1,2", string.Join(',', attempts));
+        var files = await UnzipAsync(export.Zip);
+        var row = Assert.Single(Table(files, EvidencePack.Remediations, "remediation_id", "status"), r => r["remediation_id"] == remediation.ToString());
+        Assert.Equal("marked_done", row["status"]);
+        var lines = Lines(files);
+        Assert.Contains(lines, l => l.GetProperty("action").GetString() == "remediation.marked_done");
+        var head = (await ChainAsync(s.App.Db))[^1];
+        Assert.Equal(("campaign.evidence_exported", head.Seq), (lines[^1].GetProperty("action").GetString(), lines[^1].GetProperty("seq").GetInt64()));
+    }
+
+    [Fact]
+    public async Task AChangeElsewhereDoesntMakeTheExportReadAgain()
+    {
+        await using var s = await CreateAsync(postgres);
+        await DecideAllAndCloseAsync(s);
+        await using var context = Context(s.App.Db);
+        var pack = PackFor(context);
+        var attempts = new List<int>();
+        pack.WhileReading = async (attempt, ct) =>
+        {
+            attempts.Add(attempt);
+            await WriteEventAsync(s, "user.disabled", "user", s.LeadId, ct);
+        };
+
+        var export = await pack.ExportAsync(s.Campaign, s.AdminId, Ct);
+
+        Assert.Equal("1", string.Join(',', attempts));
+        var lines = Lines(await UnzipAsync(export.Zip));
+        Assert.DoesNotContain(lines, l => l.GetProperty("action").GetString() == "user.disabled");
+        var chain = await ChainAsync(s.App.Db);
+        Assert.Equal(("user.disabled", "campaign.evidence_exported"), (chain[^2].Action, chain[^1].Action));
+        Assert.Equal(chain[^1].Seq, lines[^1].GetProperty("seq").GetInt64());
+    }
+
+    [Fact]
+    public async Task ACampaignThatKeepsChangingIsReadUnderTheLockInTheEnd()
+    {
+        await using var s = await CreateAsync(postgres);
+        await DecideAllAndCloseAsync(s);
+        await using var context = Context(s.App.Db);
+        var pack = PackFor(context);
+        var attempts = new List<int>();
+        pack.WhileReading = async (attempt, ct) =>
+        {
+            attempts.Add(attempt);
+            await WriteEventAsync(s, "campaign.noted", "campaign", s.Campaign, ct);
+        };
+
+        var export = await pack.ExportAsync(s.Campaign, s.AdminId, Ct);
+
+        Assert.Equal(Enumerable.Range(1, EvidencePack.SnapshotAttempts), attempts);
+        var lines = Lines(await UnzipAsync(export.Zip));
+        Assert.Equal(EvidencePack.SnapshotAttempts, lines.Count(l => l.GetProperty("action").GetString() == "campaign.noted"));
+        Assert.Single(lines, l => l.GetProperty("action").GetString() == "campaign.evidence_exported");
+        Assert.Equal("campaign.evidence_exported", lines[^1].GetProperty("action").GetString());
+        // A retry writes nothing, so the live chain has one export event too.
+        Assert.Single(await ChainAsync(s.App.Db), e => e.Action == "campaign.evidence_exported");
     }
 
     [Fact]
