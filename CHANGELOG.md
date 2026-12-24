@@ -8,6 +8,7 @@
 
 ### Fixed
 - Behind a proxy that ends TLS, HSTS is now sent and the sign-in rate limit counts each client, not the proxy. Forwarded headers are read only from the addresses in `App:TrustedProxies` (#12).
+- Two Admins creating a system for the same GitHub installation at the same moment can no longer both succeed. A unique index decides, and the loser gets the usual 409. `migrate` stops, naming the installation, if a database already has two systems for one (#83).
 - `migrate` no longer waits forever when another run holds the migration lock (a hung migration, or a killed client whose session Postgres hasn't closed yet). It gives up after 2 minutes, or `Migrate__LockWaitSeconds`, with "Another migration is running" and exit code 1 (#20).
 
 ## 1.0.0 - 2026-12-17
