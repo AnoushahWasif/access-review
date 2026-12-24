@@ -1,3 +1,4 @@
+using System.Data;
 using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -35,17 +36,74 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
     public const string Summary = "summary.md";
     public const string Manifest = "manifest.json";
 
+    /// <summary>Snapshot reads tried before falling back to reading under the audit lock (#112).</summary>
+    internal const int SnapshotAttempts = 3;
+
+    /// <summary>For tests: runs inside a snapshot read once it has started, with the attempt number.</summary>
+    internal Func<int, CancellationToken, Task>? WhileReading { get; set; }
+
     public async Task<EvidenceExport> ExportAsync(Guid campaignId, Guid exportedBy, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; attempt <= SnapshotAttempts; attempt++)
+        {
+            if (await FromSnapshotAsync(campaignId, exportedBy, attempt, cancellationToken) is { } export)
+            {
+                return export;
+            }
+        }
+        // Something about this campaign changed during every try. Reading under the lock always finishes.
+        return await UnderLockAsync(campaignId, exportedBy, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads without the audit lock, so decisions, syncs and sign-ins aren't held up while a big campaign is
+    /// read (#112). Returns null when something about the campaign changed after the snapshot.
+    /// </summary>
+    private async Task<EvidenceExport?> FromSnapshotAsync(
+        Guid campaignId, Guid exportedBy, int attempt, CancellationToken cancellationToken)
+    {
+        long seen;
+        Data data;
+        await using (var read = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken))
+        {
+            // REPEATABLE READ fixes the snapshot at the first statement: this seq and every read below see one moment.
+            seen = await db.AuditEvents.MaxAsync(e => (long?)e.Seq, cancellationToken) ?? 0;
+            var campaign = await db.Campaigns.AsNoTracking().SingleOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
+            if (campaign is null || campaign.Status != Campaign.Closed)
+            {
+                return Refused(campaign);
+            }
+            if (WhileReading is { } hook)
+            {
+                await hook(attempt, cancellationToken);
+            }
+            data = await ReadAsync(campaign, cancellationToken);
+            await read.CommitAsync(cancellationToken);
+        }
+
+        await using var write = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Every change writes its audit event under this lock. So with it held, a change the snapshot missed
+        // shows up as an event about this campaign after the snapshot's last one, and none can arrive now.
+        // Checking before writing means a retry leaves nothing behind, not even a gap in seq.
+        await audit.LockAsync(cancellationToken);
+        if (await CampaignEvents(campaignId).AnyAsync(e => e.Seq > seen, cancellationToken))
+        {
+            return null;
+        }
+        var head = await audit.WriteAsync(exportedBy, "campaign.evidence_exported", "campaign", campaignId, new { }, cancellationToken);
+        await write.CommitAsync(cancellationToken);
+        // The export's own event is the pack's last line and its head, as when it was read under the lock.
+        data.Events.Add(head);
+        return Pack(data, head, exportedBy);
+    }
+
+    private async Task<EvidenceExport> UnderLockAsync(Guid campaignId, Guid exportedBy, CancellationToken cancellationToken)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var campaign = await db.Campaigns.AsNoTracking().SingleOrDefaultAsync(c => c.Id == campaignId, cancellationToken);
-        if (campaign is null)
+        if (campaign is null || campaign.Status != Campaign.Closed)
         {
-            return new EvidenceExport(EvidenceStatus.NotFound, [], "");
-        }
-        if (campaign.Status != Campaign.Closed)
-        {
-            return new EvidenceExport(EvidenceStatus.NotClosed, [], "");
+            return Refused(campaign);
         }
 
         // Writing this first holds the audit lock until commit. Every change writes its audit
@@ -54,7 +112,14 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
         var head = await audit.WriteAsync(exportedBy, "campaign.evidence_exported", "campaign", campaignId, new { }, cancellationToken);
         var data = await ReadAsync(campaign, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        return Pack(data, head, exportedBy);
+    }
 
+    private static EvidenceExport Refused(Campaign? campaign) =>
+        new(campaign is null ? EvidenceStatus.NotFound : EvidenceStatus.NotClosed, [], "");
+
+    private static EvidenceExport Pack(Data data, AuditEvent head, Guid exportedBy)
+    {
         var files = new List<(string Name, byte[] Content)>
         {
             (Items, ItemsCsv(data)),
@@ -64,8 +129,8 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
             (Reassignments, ReassignmentsCsv(data)),
             (Summary, SummaryMarkdown(data, head, exportedBy)),
         };
-        files.Add((Manifest, ManifestJson(campaign, head, exportedBy, files)));
-        return new EvidenceExport(EvidenceStatus.Ready, Zip(files, head.At), $"evidence-{campaignId}.zip");
+        files.Add((Manifest, ManifestJson(data.Campaign, head, exportedBy, files)));
+        return new EvidenceExport(EvidenceStatus.Ready, Zip(files, head.At), $"evidence-{data.Campaign.Id}.zip");
     }
 
     private sealed record SystemLine(string Name, string Kind, Guid SnapshotSyncId, DateTimeOffset? SnapshotFinishedAt);
@@ -111,16 +176,18 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
                                       r.Id, i.Id, i.SystemName, i.AccountLogin, i.EntitlementKey, r.Status, r.OwnerUserId, r.DueOn,
                                       r.MarkedDoneAt, r.VerifiedAt, r.VerifiedBySyncId, s == null ? null : s.Source,
                                       s == null ? null : s.FinishedAt, r.TimesReopened)).ToListAsync(cancellationToken);
-        var events = await db.AuditEvents.AsNoTracking()
-            .Where(e => (e.TargetType == "campaign" && e.TargetId == id)
-                || (e.TargetType == "campaign_item" && db.CampaignItems.Any(i => i.Id == e.TargetId && i.CampaignId == id))
-                || (e.TargetType == "remediation" && db.Remediations.Any(r => r.Id == e.TargetId
-                    && db.CampaignItems.Any(i => i.Id == r.CampaignItemId && i.CampaignId == id))))
-            .OrderBy(e => e.Seq).ToListAsync(cancellationToken);
+        var events = await CampaignEvents(id).OrderBy(e => e.Seq).ToListAsync(cancellationToken);
         var emails = await db.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.Email ?? "", cancellationToken);
         return new Data(campaign, systems, items, remediations, events, emails,
             calendar.Today, campaign.ClosedAt is { } closedAt ? calendar.DateOf(closedAt) : null);
     }
+
+    private IQueryable<AuditEvent> CampaignEvents(Guid id) =>
+        db.AuditEvents.AsNoTracking()
+            .Where(e => (e.TargetType == "campaign" && e.TargetId == id)
+                || (e.TargetType == "campaign_item" && db.CampaignItems.Any(i => i.Id == e.TargetId && i.CampaignId == id))
+                || (e.TargetType == "remediation" && db.Remediations.Any(r => r.Id == e.TargetId
+                    && db.CampaignItems.Any(i => i.Id == r.CampaignItemId && i.CampaignId == id))));
 
     private static byte[] ItemsCsv(Data data)
     {
