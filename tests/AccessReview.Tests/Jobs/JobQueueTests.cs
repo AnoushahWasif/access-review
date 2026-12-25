@@ -136,7 +136,8 @@ public sealed class JobQueueTests(PostgresFixture postgres)
             Assert.Null(await ClaimAsync(db, "w2"));
         }
 
-        Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, (await ReloadAsync(db, job.Id)).LockedUntil);
+        // Postgres keeps microseconds; the test clock has finer ticks.
+        Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, (await ReloadAsync(db, job.Id)).LockedUntil!.Value, TimeSpan.FromMicroseconds(1));
         Assert.True(await CompleteAsync(db, job, "w1"));
     }
 
