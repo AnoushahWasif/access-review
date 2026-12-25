@@ -49,6 +49,7 @@ internal static class AccessMatrix
         new("POST /api/v1/campaigns/{id:guid}/activate", Policies.Admin,        401, 403, 403, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/activate"),
         new("POST /api/v1/campaigns/{id:guid}/close", Policies.Admin,           401, 403, 403, 404, Url: $"/api/v1/campaigns/{Guid.Empty}/close"),
         new("PUT /api/v1/campaigns/{id:guid}/items/{itemId:guid}/reviewer", Policies.Admin, 401, 403, 403, 400, Url: $"/api/v1/campaigns/{Guid.Empty}/items/{Guid.Empty}/reviewer"),
+        new("POST /api/v1/campaigns/{id:guid}/reassign", Policies.Admin,        401, 403, 403, 400, Url: $"/api/v1/campaigns/{Guid.Empty}/reassign"),
         new("GET /api/v1/reviews/items",           Policies.SignedIn,         401, 200, 200, 200),
         new("PUT /api/v1/reviews/items/{id:guid}/decision", Policies.Reviewer,  401, 400, 403, 400, Url: $"/api/v1/reviews/items/{Guid.Empty}/decision"),
         new("POST /api/v1/reviews/items/bulk-keep", Policies.Reviewer,         401, 400, 403, 400),

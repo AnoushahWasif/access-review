@@ -34,6 +34,7 @@ internal static class CampaignEndpoints
         campaigns.MapPost("/{id:guid}/activate", ActivateAsync).RequireAuthorization(Policies.Admin);
         campaigns.MapPost("/{id:guid}/close", CloseAsync).RequireAuthorization(Policies.Admin);
         campaigns.MapPut("/{id:guid}/items/{itemId:guid}/reviewer", ReassignAsync).RequireAuthorization(Policies.Admin);
+        campaigns.MapPost("/{id:guid}/reassign", ReassignAllAsync).RequireAuthorization(Policies.Admin);
         return campaigns;
     }
 
@@ -347,15 +348,7 @@ internal static class CampaignEndpoints
         AppDbContext db, AuditLog audit, CancellationToken cancellationToken)
     {
         var reason = request.Reason?.Trim() ?? "";
-        var errors = new Dictionary<string, string[]>();
-        if (request.ReviewerUserId is null)
-        {
-            errors["reviewerUserId"] = ["Choose the new reviewer."];
-        }
-        if (reason.Length is 0 or > 2000 || reason.Contains('\0', StringComparison.Ordinal))
-        {
-            errors["reason"] = ["Give a reason of up to 2000 characters."];
-        }
+        var errors = ReassignErrors(request.ReviewerUserId, reason);
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
@@ -377,13 +370,9 @@ internal static class CampaignEndpoints
         {
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "The campaign is closed");
         }
-        // Auditors change nothing, so they can't be handed decisions.
-        if (!await db.Users.AnyAsync(u => u.Id == to && u.DisabledAt == null && u.Role != Roles.Auditor, cancellationToken))
+        if (!await CanReviewAsync(db, to, cancellationToken))
         {
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["reviewerUserId"] = ["The new reviewer must be an enabled Admin or member."],
-            });
+            return NotAReviewer();
         }
         if (item.ReviewerUserId == to)
         {
@@ -404,6 +393,98 @@ internal static class CampaignEndpoints
         return Results.Ok(ItemView.From(item));
     }
 
+    /// <summary>
+    /// Moves every open item of one reviewer to another, all or nothing (C3, #102). Decided items stay with
+    /// whoever decided them. Each item gets its own audit event, as if it had been moved alone.
+    /// </summary>
+    private static async Task<IResult> ReassignAllAsync(
+        Guid id, ReassignAllRequest request, ClaimsPrincipal principal, UserManager<AppUser> users,
+        AppDbContext db, AuditLog audit, CancellationToken cancellationToken)
+    {
+        var reason = request.Reason?.Trim() ?? "";
+        var errors = ReassignErrors(request.ReviewerUserId, reason);
+        if (request.FromUserId is null)
+        {
+            errors["fromUserId"] = ["Say whose items to move."];
+        }
+        else if (request.FromUserId == request.ReviewerUserId)
+        {
+            errors["reviewerUserId"] = ["Choose someone other than the current reviewer."];
+        }
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+        var from = request.FromUserId!.Value;
+        var to = request.ReviewerUserId!.Value;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Campaign, then items by id: the same lock order as decisions and closing.
+        var campaign = (await db.Campaigns.FromSql($"SELECT * FROM campaigns WHERE id = {id} FOR SHARE")
+            .AsNoTracking().ToListAsync(cancellationToken)).SingleOrDefault();
+        if (campaign is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such campaign");
+        }
+        if (campaign.Status == Campaign.Closed)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "The campaign is closed");
+        }
+        if (!await CanReviewAsync(db, to, cancellationToken))
+        {
+            return NotAReviewer();
+        }
+        var items = await db.CampaignItems
+            .FromSql($"SELECT *, xmin FROM campaign_items WHERE campaign_id = {id} AND reviewer_user_id = {from} AND decision IS NULL ORDER BY id FOR UPDATE")
+            .AsNoTracking().ToListAsync(cancellationToken);
+        var toPeople = await db.People.Where(p => p.UserId == to).Select(p => p.Id).ToListAsync(cancellationToken);
+        var own = items.Count(i => i.PersonId is { } person && toPeople.Contains(person));
+        if (own > 0)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: $"Nothing was moved: {own} of these items {(own == 1 ? "is" : "are")} about the new reviewer's own access",
+                detail: "Give those to someone else first, or choose another reviewer.",
+                extensions: new Dictionary<string, object?> { ["ownItems"] = own });
+        }
+
+        var ids = items.Select(i => i.Id).ToList();
+        await db.CampaignItems.Where(i => ids.Contains(i.Id))
+            .ExecuteUpdateAsync(u => u.SetProperty(i => i.ReviewerUserId, to), cancellationToken);
+        var admin = Guid.Parse(users.GetUserId(principal)!);
+        foreach (var item in ids)
+        {
+            var written = await audit.WriteAsync(admin, "campaign_item.reassigned", "campaign_item", item,
+                new { campaignId = id, from, to, reason, bulk = true }, cancellationToken);
+            // Each write scans everything tracked, so hundreds of finished events would slow the later ones down.
+            db.Entry(written).State = EntityState.Detached;
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new Reassigned(ids.Count));
+    }
+
+    private static Dictionary<string, string[]> ReassignErrors(Guid? to, string reason)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (to is null)
+        {
+            errors["reviewerUserId"] = ["Choose the new reviewer."];
+        }
+        if (reason.Length is 0 or > 2000 || reason.Contains('\0', StringComparison.Ordinal))
+        {
+            errors["reason"] = ["Give a reason of up to 2000 characters."];
+        }
+        return errors;
+    }
+
+    // Auditors change nothing, so they can't be handed decisions.
+    private static Task<bool> CanReviewAsync(AppDbContext db, Guid user, CancellationToken cancellationToken) =>
+        db.Users.AnyAsync(u => u.Id == user && u.DisabledAt == null && u.Role != Roles.Auditor, cancellationToken);
+
+    private static IResult NotAReviewer() => Results.ValidationProblem(new Dictionary<string, string[]>
+    {
+        ["reviewerUserId"] = ["The new reviewer must be an enabled Admin or member."],
+    });
+
     private static CampaignSummary Summary(Campaign c, (int Items, int Decided) counts) => new(
         c.Id, c.Name, c.Status, c.DueOn, c.SnapshotStatus, c.SnapshotAt, c.CreatedAt, c.ActivatedAt, c.ClosedAt,
         counts.Items, counts.Decided);
@@ -416,6 +497,10 @@ internal sealed record CloseRequest(string? Reason);
 internal sealed record CampaignClosed(CampaignSummary Campaign, int NotReviewed, int Remediations);
 
 internal sealed record ReassignRequest(Guid? ReviewerUserId, string? Reason);
+
+internal sealed record ReassignAllRequest(Guid? FromUserId, Guid? ReviewerUserId, string? Reason);
+
+internal sealed record Reassigned(int Moved);
 
 internal sealed record CampaignQueued(Guid CampaignId, Guid JobId);
 
