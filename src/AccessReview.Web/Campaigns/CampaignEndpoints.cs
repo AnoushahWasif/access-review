@@ -134,6 +134,10 @@ internal static class CampaignEndpoints
             group i by new { u.Id, u.Email, Disabled = u.DisabledAt != null } into g
             select new { g.Key, Items = g.Count(), Decided = g.Count(i => i.Decision != null) })
             .ToListAsync(cancellationToken);
+        var reviewerIds = byReviewer.Select(r => r.Key.Id).ToList();
+        var known = (await db.Users
+            .Where(u => reviewerIds.Contains(u.Id) && (u.NoPerson || db.People.Any(p => p.UserId == u.Id)))
+            .Select(u => u.Id).ToListAsync(cancellationToken)).ToHashSet();
         var bySystem = await db.CampaignItems.AsNoTracking().Where(i => i.CampaignId == id)
             .GroupBy(i => i.SystemName)
             .Select(g => new { Name = g.Key, Items = g.Count(), Decided = g.Count(i => i.Decision != null) })
@@ -145,7 +149,8 @@ internal static class CampaignEndpoints
             JsonSerializer.Deserialize<string[]>(campaign.SnapshotProblems) ?? [],
             byReviewer.OrderBy(r => r.Key.Email, StringComparer.Ordinal)
                 .Select(r => new ReviewerProgress(
-                    r.Key.Id, r.Key.Email, r.Key.Disabled, r.Decided, r.Items - r.Decided, overdue ? r.Items - r.Decided : 0))
+                    r.Key.Id, r.Key.Email, r.Key.Disabled, r.Decided, r.Items - r.Decided, overdue ? r.Items - r.Decided : 0,
+                    known.Contains(r.Key.Id)))
                 .ToList(),
             bySystem.OrderBy(s => s.Name, StringComparer.Ordinal)
                 .Select(s => new SystemProgress(s.Name, s.Decided, s.Items - s.Decided))
@@ -281,6 +286,21 @@ internal static class CampaignEndpoints
                 extensions: new Dictionary<string, object?> { ["openItems"] = open });
         }
 
+        // A login linked to its person after the items were handed out (#91). The self-review trigger refuses
+        // any change to such an item, so closing over it would fail.
+        var own = await (
+            from i in db.CampaignItems
+            join p in db.People on i.PersonId equals (Guid?)p.Id
+            where i.CampaignId == id && i.Decision == null && p.UserId == i.ReviewerUserId
+            select i.Id).CountAsync(cancellationToken);
+        if (own > 0)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Some open items are about their reviewer's own access",
+                detail: "Reassign them to someone else, then close.",
+                extensions: new Dictionary<string, object?> { ["items"] = own });
+        }
+
         var now = calendar.Now;
         var admin = Guid.Parse(users.GetUserId(principal)!);
         await db.CampaignItems.Where(i => i.CampaignId == id && i.Decision == null)
@@ -403,7 +423,9 @@ internal sealed record CampaignSummary(
     Guid Id, string Name, string Status, DateOnly DueOn, string SnapshotStatus, DateTimeOffset? SnapshotAt,
     DateTimeOffset CreatedAt, DateTimeOffset? ActivatedAt, DateTimeOffset? ClosedAt, int Items, int Decided);
 
-internal sealed record ReviewerProgress(Guid UserId, string? Email, bool Disabled, int Decided, int Open, int Overdue);
+/// <param name="PersonKnown">False if nobody has said who this login is, so their own access can't be told apart (#91).</param>
+internal sealed record ReviewerProgress(
+    Guid UserId, string? Email, bool Disabled, int Decided, int Open, int Overdue, bool PersonKnown);
 
 internal sealed record SystemProgress(string Name, int Decided, int Open);
 
