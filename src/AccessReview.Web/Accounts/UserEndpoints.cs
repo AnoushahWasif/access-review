@@ -1,7 +1,9 @@
 using System.Security.Claims;
 using AccessReview.Core.Accounts;
 using AccessReview.Core.Audit;
+using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
+using AccessReview.Core.People;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -21,14 +23,12 @@ internal static class UserEndpoints
         users.MapGet("", ListAsync);
         users.MapPatch("/{id:guid}", ChangeAsync);
         users.MapPost("/{id:guid}/totp-reset", ResetTotpAsync);
+        users.MapPut("/{id:guid}/person", SetPersonAsync);
         return users;
     }
 
     private static async Task<IResult> ListAsync(AppDbContext db, CancellationToken cancellationToken) =>
-        Results.Ok(await db.Users.AsNoTracking()
-            .OrderBy(u => u.NormalizedEmail)
-            .Select(u => new UserView(u.Id, u.Email!, u.Role, u.TwoFactorEnabled, u.DisabledAt, u.CreatedAt))
-            .ToListAsync(cancellationToken));
+        Results.Ok(await Views(db, db.Users.OrderBy(u => u.NormalizedEmail)).ToListAsync(cancellationToken));
 
     private static async Task<IResult> ChangeAsync(
         Guid id, ChangeUserRequest request, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users,
@@ -70,7 +70,7 @@ internal static class UserEndpoints
         };
         if (role == user.Role && disabledAt == user.DisabledAt)
         {
-            return Results.Ok(View(user));
+            return Results.Ok(await ViewAsync(db, id, cancellationToken));
         }
         if (role == Roles.Admin && user.Role != Roles.Admin && !user.TwoFactorEnabled)
         {
@@ -101,7 +101,83 @@ internal static class UserEndpoints
                 null, cancellationToken);
         }
         await transaction.CommitAsync(cancellationToken);
-        return Results.Ok(View(user));
+        return Results.Ok(await ViewAsync(db, id, cancellationToken));
+    }
+
+    /// <summary>
+    /// Says who a login belongs to in the HR data, for one whose email isn't there (#91). Until that's known,
+    /// nothing can tell that a grant is the reviewer's own (SR6). <c>{"employeeId": "E100"}</c> links;
+    /// <c>{"noPerson": true}</c> says there's no HR record, and stops email matching from linking one.
+    /// </summary>
+    private static async Task<IResult> SetPersonAsync(
+        Guid id, SetPersonRequest request, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users,
+        AuditLog audit, CancellationToken cancellationToken)
+    {
+        var employeeId = request.EmployeeId?.Trim() ?? "";
+        var none = request.NoPerson == true;
+        if (none == (employeeId.Length > 0) || employeeId.Contains('\0', StringComparison.Ordinal))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["employeeId"] = ["Send the person's employeeId, or noPerson: true if they have no HR record."],
+            });
+        }
+        var actorId = Guid.Parse(users.GetUserId(principal)!);
+        if (id == actorId)
+        {
+            return Conflict("You can't say whose login your own is",
+                "Ask another admin. Otherwise you could link yourself to someone else and review your own access.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (await LockAndCheckActorAsync(db, actorId, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+        await new PersonUsers(db).LockAsync(cancellationToken);
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id, cancellationToken);
+        if (user is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such user");
+        }
+        var before = await db.People.SingleOrDefaultAsync(p => p.UserId == id, cancellationToken);
+        var after = none ? null : await db.People.SingleOrDefaultAsync(p => p.EmployeeId == employeeId, cancellationToken);
+        if (!none && after is null)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["employeeId"] = ["Nobody in the HR data has that employee ID."],
+            });
+        }
+        if (after?.UserId is { } holder && holder != id)
+        {
+            return Conflict("That person already has another login",
+                "A person has one login here. Mark the other login as having no HR record first, if that link is wrong.");
+        }
+
+        if (before?.Id != after?.Id || user.NoPerson != none)
+        {
+            if (before is not null && before.Id != after?.Id)
+            {
+                // On its own first: user_id is unique, so the login has to be free before it moves.
+                before.UserId = null;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            after?.UserId = id;
+            user.NoPerson = none;
+            await db.SaveChangesAsync(cancellationToken);
+            await audit.WriteAsync(actorId, none ? "user.no_person" : "user.person_linked", "user", id,
+                new { personId = after?.Id, previousPersonId = before?.Id }, cancellationToken);
+        }
+        // Handed out before anyone knew: the reviewer can't decide these, so an Admin has to reassign them.
+        var own = after is null ? 0 : await (
+            from i in db.CampaignItems
+            join c in db.Campaigns on i.CampaignId equals c.Id
+            where c.Status != Campaign.Closed && i.PersonId == after.Id && i.ReviewerUserId == id && i.Decision == null
+            select i.Id).CountAsync(cancellationToken);
+        var view = await ViewAsync(db, id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new PersonSet(view, own));
     }
 
     /// <summary>
@@ -154,13 +230,28 @@ internal static class UserEndpoints
             : Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "You're no longer an active admin");
     }
 
-    private static UserView View(AppUser u) => new(u.Id, u.Email!, u.Role, u.TwoFactorEnabled, u.DisabledAt, u.CreatedAt);
+    private static Task<UserView> ViewAsync(AppDbContext db, Guid id, CancellationToken cancellationToken) =>
+        Views(db, db.Users.Where(u => u.Id == id)).SingleAsync(cancellationToken);
+
+    private static IQueryable<UserView> Views(AppDbContext db, IQueryable<AppUser> users) =>
+        users.AsNoTracking().Select(u => new UserView(
+            u.Id, u.Email!, u.Role, u.TwoFactorEnabled, u.DisabledAt, u.CreatedAt,
+            db.People.Where(p => p.UserId == u.Id).Select(p => new UserPerson(p.EmployeeId, p.DisplayName)).FirstOrDefault(),
+            u.NoPerson));
 
     private static IResult Conflict(string title, string detail) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, title: title, detail: detail);
 }
 
 internal sealed record UserView(
-    Guid Id, string Email, string Role, bool TotpEnabled, DateTimeOffset? DisabledAt, DateTimeOffset CreatedAt);
+    Guid Id, string Email, string Role, bool TotpEnabled, DateTimeOffset? DisabledAt, DateTimeOffset CreatedAt,
+    UserPerson? Person, bool NoPerson);
+
+internal sealed record UserPerson(string EmployeeId, string Name);
+
+internal sealed record SetPersonRequest(string? EmployeeId, bool? NoPerson);
+
+/// <param name="OwnItems">Open items in unclosed campaigns that turn out to be about this reviewer's own access.</param>
+internal sealed record PersonSet(UserView User, int OwnItems);
 
 internal sealed record ChangeUserRequest(string? Role, bool? Disabled);
