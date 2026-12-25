@@ -34,10 +34,10 @@ const pageOf = (items: Remediation[], total = items.length): { status: number; b
 const openQuery = 'GET /remediations?status=open&page=1&pageSize=50';
 
 const users: User[] = [
-  { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z' },
-  { id: 'u2', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-10T09:00:00Z', createdAt: '2026-12-01T09:00:00Z' },
-  { id: 'u3', email: 'new@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-12-01T09:00:00Z' },
-  { id: 'u4', email: 'auditor@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z' },
+  { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false },
+  { id: 'u2', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-10T09:00:00Z', createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false },
+  { id: 'u3', email: 'new@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false },
+  { id: 'u4', email: 'auditor@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false },
 ];
 
 const row = async () => {
