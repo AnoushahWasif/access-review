@@ -249,7 +249,7 @@ erDiagram
 
 | Table | Key columns | Constraints that matter |
 |-------|-------------|-------------------------|
-| `users` (+ Identity tables) | id, email, role (`admin`, `auditor`, `member`), disabled_at, totp enabled | Unique email (case-folded) |
+| `users` (+ Identity tables) | id, email, role (`admin`, `auditor`, `member`), disabled_at, totp enabled, no_person | Unique email (case-folded) |
 | `invitations` | id, email, role, token_hash, expires_at, used_at, created_by | Token stored only as SHA-256 |
 | `people` | id, employee_id, email, display_name, department, manager_id, status (`active`, `left`), ended_on, user_id | Unique employee_id. Manager FK. Loops refused at import |
 | `systems` | id, name, kind (`github`, `csv`), owner_user_id, github_installation_id | Unique name |
@@ -279,6 +279,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /invitations/preview` | anyone with a token | `{ token }` → email, role, whether TOTP is required, a server-picked TOTP secret and its sealed enrolment. 404 for unknown, used and expired alike |
 | `POST /invitations/accept` | anyone with a token | `{ token, password, enrolment?, code? }` → 201. Claims the token, creates the user and enrols TOTP in one transaction. Any failure leaves the link usable |
 | `GET /users` · `PATCH /users/{id}` | Admin | Change role or disable. An Admin can't change their own role or disable themselves |
+| `PUT /users/{id}/person` | Admin | `{ employeeId }` links the login to that person, `{ noPerson: true }` says it has none, and email matching then leaves it alone. Not your own login. 409 if the person already has another login. Returns how many open items are now about the reviewer's own access |
 | `POST /people/import` | Admin | multipart `people.csv` (≤ 5 MB, ≤ 50,000 rows) → 202 + job id |
 | `GET /people` | Admin, Auditor | Paged, with filters |
 | `GET /systems` · `POST /systems` | Admin (read: Auditor too) | |

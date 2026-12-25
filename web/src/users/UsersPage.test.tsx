@@ -5,9 +5,9 @@ import type { PendingInvitation, User } from './api';
 
 const admin = me({ email: 'admin@example.test', role: 'admin' });
 const users: User[] = [
-  { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z' },
-  { id: 'u2', email: 'lead@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-12-02T09:00:00Z' },
-  { id: 'u3', email: 'old@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-02T09:00:00Z' },
+  { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false },
+  { id: 'u2', email: 'lead@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-12-02T09:00:00Z', person: null, noPerson: false },
+  { id: 'u3', email: 'old@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-02T09:00:00Z', person: null, noPerson: false },
 ];
 
 const noInvitations = { status: 200, body: [] };
@@ -154,9 +154,9 @@ test('a bad email is caught first, and an existing account is the server’s ans
 
 const withApps: User[] = [
   ...users.slice(0, 1),
-  { id: 'u4', email: 'second.admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z' },
-  { id: 'u5', email: 'reviewer@example.test', role: 'member', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z' },
-  { id: 'u6', email: 'gone@example.test', role: 'member', totpEnabled: true, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-03T09:00:00Z' },
+  { id: 'u4', email: 'second.admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false },
+  { id: 'u5', email: 'reviewer@example.test', role: 'member', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false },
+  { id: 'u6', email: 'gone@example.test', role: 'member', totpEnabled: true, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false },
   ...users.slice(1, 2),
 ];
 const resetLink = { link: 'https://reviews.example.test/accept#token=reset', expiresAt: '2026-12-18T09:00:00Z' };
@@ -241,6 +241,75 @@ test('cancelling sends nothing, and a refusal is shown in the server’s words',
 
   expect(await screen.findByRole('alert')).toHaveTextContent('reviewer@example.test: The user changed while you were resetting them. Reload and try again.');
   expect(screen.queryByLabelText('Authenticator reset link')).not.toBeInTheDocument();
+});
+
+test('each user shows their HR record, and nobody can set their own', async () => {
+  const mixed: User[] = users.map((u) =>
+    u.id === 'u2' ? { ...u, person: { employeeId: 'E7', name: 'Lee Ada' } } : u.id === 'u3' ? { ...u, noPerson: true } : u,
+  );
+  fakeApi({ 'GET /auth/me': admin, 'GET /invitations': noInvitations, 'GET /users': { status: 200, body: mixed } });
+  renderApp('/users');
+
+  const mine = await row('admin@example.test');
+  expect(within(mine).getByText('Not linked to an HR record yet')).toBeInTheDocument();
+  expect(within(mine).getByRole('button', { name: 'Set the HR record for admin@example.test' })).toBeDisabled();
+  expect(within(await row('lead@example.test')).getByText('HR record: Lee Ada (E7)')).toBeInTheDocument();
+  expect(within(await row('old@example.test')).getByText('No HR record (checked)')).toBeInTheDocument();
+});
+
+test('linking a login sends the employee ID and says which reviews need another reviewer', async () => {
+  let current = users;
+  const api = fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
+    'GET /users': () => ({ status: 200, body: current }),
+    'PUT /users/u2/person': () => {
+      current = current.map((u) => (u.id === 'u2' ? { ...u, person: { employeeId: 'E7', name: 'Lee Ada' } } : u));
+      return { status: 200, body: { user: current[1], ownItems: 2 } };
+    },
+  });
+  const { user } = renderApp('/users');
+
+  await user.click(within(await row('lead@example.test')).getByRole('button', { name: /Set the HR record/ }));
+  const form = screen.getByRole('form', { name: 'HR record for lead@example.test' });
+  await user.click(within(form).getByRole('button', { name: 'Link' }));
+  expect(within(form).getByRole('alert')).toHaveTextContent('Enter their employee ID');
+  expect(api.calls.some((c) => c.method === 'PUT')).toBe(false);
+
+  await user.type(within(form).getByLabelText('Employee ID'), ' E7 ');
+  await user.click(within(form).getByRole('button', { name: 'Link' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent(
+    'lead@example.test is now linked to Lee Ada (E7). 2 open reviews are about their own access: reassign them on the campaign’s page.',
+  );
+  expect(api.calls.find((c) => c.method === 'PUT')?.body).toEqual({ employeeId: 'E7' });
+  expect(await within(await row('lead@example.test')).findByText('HR record: Lee Ada (E7)')).toBeInTheDocument();
+});
+
+test('a login can be marked as having no HR record, and a refusal is shown', async () => {
+  let refuse = true;
+  const api = fakeApi({
+    'GET /auth/me': admin,
+    'GET /auth/csrf': csrf,
+    'GET /invitations': noInvitations,
+    'GET /users': { status: 200, body: users },
+    'PUT /users/u2/person': () =>
+      refuse ? { status: 409, body: { title: 'That person already has another login' } } : { status: 200, body: { user: { ...users[1], noPerson: true }, ownItems: 0 } },
+  });
+  const { user } = renderApp('/users');
+  const choose = async () => {
+    await user.click(within(await row('lead@example.test')).getByRole('button', { name: /Set the HR record/ }));
+    await user.click(screen.getByRole('button', { name: 'No HR record' }));
+  };
+
+  await choose();
+  expect(await screen.findByRole('alert')).toHaveTextContent('lead@example.test: That person already has another login');
+  refuse = false;
+  await choose();
+
+  expect(await screen.findByRole('status')).toHaveTextContent('lead@example.test is marked as having no HR record.');
+  expect(api.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ noPerson: true }, { noPerson: true }]);
 });
 
 test.each(['auditor', 'member'])('a %s has no users page and asks for nothing', async (role) => {

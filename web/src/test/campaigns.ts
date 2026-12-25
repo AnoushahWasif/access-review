@@ -23,8 +23,8 @@ export function detail(overrides: Partial<CampaignDetail> = {}, campaign: Partia
     systemIds: ['s1'],
     snapshotProblems: [],
     reviewers: [
-      { userId: 'u2', email: 'owner@example.test', disabled: false, decided: 150, open: 0, overdue: 0 },
-      { userId: 'u3', email: 'gone@example.test', disabled: true, decided: 49, open: 1, overdue: 1 },
+      { userId: 'u2', email: 'owner@example.test', disabled: false, decided: 150, open: 0, overdue: 0, personKnown: true },
+      { userId: 'u3', email: 'gone@example.test', disabled: true, decided: 49, open: 1, overdue: 1, personKnown: true },
     ],
     systems: [{ name: 'AWS', decided: 199, open: 1 }],
     ...overrides,

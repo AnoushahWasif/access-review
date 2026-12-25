@@ -16,10 +16,10 @@ const github: ConnectedSystem = { ...aws, id: 's2', name: 'GitHub acme', kind: '
 const users = {
   status: 200,
   body: [
-    { id: 'u1', email: 'lead@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'u3', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-06-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'u4', email: 'audit@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'u1', email: 'lead@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
+    { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
+    { id: 'u3', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-06-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
+    { id: 'u4', email: 'audit@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
   ],
 };
 

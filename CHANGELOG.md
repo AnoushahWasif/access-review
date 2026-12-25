@@ -5,8 +5,10 @@
 ### Added
 - Admins can see pending invitations on the Users page and revoke one. Accepting an invitation revokes any other pending one for the same email (#33).
 - A Remediations page: owners mark their removals done, and Admins hand one to a new owner, with a recorded reason, when its owner was disabled or is missing (#103).
+- An Admin can link a login to its HR record by employee ID on the Users page, or mark it as having none, for logins whose email differs from the HR file. Campaigns name the reviewers who have neither. An Admin can't set their own, and both actions are in the audit log (#91).
 
 ### Fixed
+- Closing a campaign with an open item about its own reviewer's access is now refused with a list of those items, not a server error (#91).
 - Behind a proxy that ends TLS, HSTS is now sent and the sign-in rate limit counts each client, not the proxy. Forwarded headers are read only from the addresses in `App:TrustedProxies` (#12).
 - Two Admins creating a system for the same GitHub installation at the same moment can no longer both succeed. A unique index decides, and the loser gets the usual 409. `migrate` stops, naming the installation, if a database already has two systems for one (#83).
 - Exporting evidence no longer holds up every other write while it reads. The pack is read from a snapshot, and the export reads again if anything about the campaign changed meanwhile, so the files and the head hash still describe one moment (#112).

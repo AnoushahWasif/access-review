@@ -7,6 +7,10 @@ export interface User {
   totpEnabled: boolean;
   disabledAt: string | null;
   createdAt: string;
+  /** Who the login belongs to in the HR data. */
+  person: { employeeId: string; name: string } | null;
+  /** An Admin checked: there’s no HR record, so nothing is matched by email. */
+  noPerson: boolean;
 }
 
 export const usersKey = ['users'] as const;
@@ -16,6 +20,10 @@ export const fetchUsers = () => api.get<User[]>('/users');
 export const roleLabel: Record<User['role'], string> = { admin: 'Admin', auditor: 'Auditor', member: 'Member' };
 
 export const changeUser = (id: string, change: { role?: User['role']; disabled?: boolean }) => api.patch<User>(`/users/${id}`, change);
+
+export type PersonChoice = { employeeId: string } | { noPerson: true };
+
+export const setPerson = (id: string, choice: PersonChoice) => api.put<{ user: User; ownItems: number }>(`/users/${id}/person`, choice);
 
 export interface InvitationLink {
   link: string;

@@ -12,9 +12,11 @@ import {
   resetAuthenticator,
   revokeInvitation,
   roleLabel,
+  setPerson,
   usersKey,
   type InvitationLink,
   type PendingInvitation,
+  type PersonChoice,
   type User,
 } from './api';
 
@@ -57,6 +59,21 @@ export function UsersPage() {
       await queryClient.invalidateQueries({ queryKey: invitationsKey });
     },
     onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
+  });
+
+  const person = useMutation({
+    mutationFn: ({ user, choice }: { user: User; choice: PersonChoice }) => setPerson(user.id, choice),
+    onMutate: () => setNotice(null),
+    onSuccess: async ({ user, ownItems }) => {
+      const linked = user.person
+        ? `${user.email} is now linked to ${user.person.name} (${user.person.employeeId}).`
+        : `${user.email} is marked as having no HR record.`;
+      const own = `${String(ownItems)} open ${ownItems === 1 ? 'review is' : 'reviews are'} about their own access: reassign ${ownItems === 1 ? 'it' : 'them'} on the campaign’s page.`;
+      setNotice({ kind: 'done', text: ownItems > 0 ? `${linked} ${own}` : linked });
+      await queryClient.invalidateQueries({ queryKey: usersKey });
+      await queryClient.invalidateQueries({ queryKey: ['campaign'] });
+    },
+    onError: (error, { user }) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
   });
 
   return (
@@ -104,9 +121,10 @@ export function UsersPage() {
               key={user.id}
               user={user}
               isMe={user.id === me?.id}
-              busy={(change.isPending && change.variables.user.id === user.id) || (reset.isPending && reset.variables.id === user.id)}
+              busy={(change.isPending && change.variables.user.id === user.id) || (reset.isPending && reset.variables.id === user.id) || (person.isPending && person.variables.user.id === user.id)}
               onChange={(edit) => change.mutate({ user, ...edit })}
               onReset={() => reset.mutate(user)}
+              onPerson={(choice) => person.mutate({ user, choice })}
             />
           ))}
         </ul>
@@ -125,16 +143,19 @@ function UserRow({
   busy,
   onChange,
   onReset,
+  onPerson,
 }: {
   user: User;
   isMe: boolean;
   busy: boolean;
   onChange: (edit: { role?: User['role']; disabled?: boolean }) => void;
   onReset: () => void;
+  onPerson: (choice: PersonChoice) => void;
 }) {
   const roleId = useId();
   const disabled = user.disabledAt !== null;
   const [confirming, setConfirming] = useState(false);
+  const [settingPerson, setSettingPerson] = useState(false);
   // A disabled account can't use a reset link, and one without an app has nothing to reset.
   const canReset = user.totpEnabled && !disabled;
   return (
@@ -147,6 +168,13 @@ function UserRow({
         <p className="text-sm text-slate-700">
           {user.totpEnabled ? 'Authenticator app on' : 'No authenticator app'}
           {disabled && ` · Disabled ${formatTime(user.disabledAt)}`}
+        </p>
+        <p className="text-sm text-slate-700">
+          {user.person
+            ? `HR record: ${user.person.name} (${user.person.employeeId})`
+            : user.noPerson
+              ? 'No HR record (checked)'
+              : 'Not linked to an HR record yet'}
         </p>
       </div>
       <div className="flex items-center gap-2">
@@ -177,6 +205,28 @@ function UserRow({
       >
         {disabled ? 'Enable' : 'Disable'}
       </button>
+      {!settingPerson && (
+        <button
+          type="button"
+          // Another admin says who you are, so you can't hide which access is yours.
+          disabled={isMe || busy}
+          onClick={() => setSettingPerson(true)}
+          aria-label={`Set the HR record for ${user.email}`}
+          className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
+        >
+          HR record
+        </button>
+      )}
+      {settingPerson && (
+        <PersonForm
+          user={user}
+          onCancel={() => setSettingPerson(false)}
+          onChoose={(choice) => {
+            setSettingPerson(false);
+            onPerson(choice);
+          }}
+        />
+      )}
       {canReset && !confirming && (
         <button
           type="button"
@@ -212,6 +262,58 @@ function UserRow({
         </div>
       )}
     </li>
+  );
+}
+
+function PersonForm({ user, onChoose, onCancel }: { user: User; onChoose: (choice: PersonChoice) => void; onCancel: () => void }) {
+  const ids = { employee: useId(), hint: useId(), error: useId() };
+  const [employeeId, setEmployeeId] = useState('');
+  const [missing, setMissing] = useState(false);
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    const trimmed = employeeId.trim();
+    if (trimmed === '') {
+      setMissing(true);
+      return;
+    }
+    onChoose({ employeeId: trimmed });
+  }
+
+  return (
+    <form onSubmit={onSubmit} aria-label={`HR record for ${user.email}`} className="basis-full rounded border border-slate-300 bg-slate-50 p-3">
+      <label htmlFor={ids.employee} className="block font-medium">
+        Employee ID
+      </label>
+      <p id={ids.hint} className="text-sm text-slate-700">
+        As on the People page. This is how the app keeps someone from reviewing their own access.
+      </p>
+      <input
+        id={ids.employee}
+        value={employeeId}
+        autoComplete="off"
+        onChange={(e) => setEmployeeId(e.target.value)}
+        aria-invalid={missing}
+        aria-describedby={missing ? `${ids.hint} ${ids.error}` : ids.hint}
+        className="mt-1 block w-full max-w-xs rounded border border-slate-500 bg-white p-2"
+      />
+      {missing && (
+        <p id={ids.error} role="alert" className="mt-1 text-red-800">
+          Enter their employee ID, or choose “No HR record”.
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button type="submit" className="min-h-11 rounded bg-blue-800 px-3 font-medium text-white">
+          Link
+        </button>
+        <button type="button" onClick={() => onChoose({ noPerson: true })} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
+          No HR record
+        </button>
+        <button type="button" onClick={onCancel} className="min-h-11 px-3 text-blue-800 underline">
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 }
 

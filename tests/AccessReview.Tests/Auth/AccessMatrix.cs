@@ -28,6 +28,7 @@ internal static class AccessMatrix
         new("GET /api/v1/users",                     Policies.Admin,            401, 403, 403, 200),
         new("PATCH /api/v1/users/{id:guid}",         Policies.Admin,            401, 403, 403, 400, Url: $"/api/v1/users/{Guid.Empty}"),
         new("POST /api/v1/users/{id:guid}/totp-reset", Policies.Admin,          401, 403, 403, 404, Url: $"/api/v1/users/{Guid.Empty}/totp-reset"),
+        new("PUT /api/v1/users/{id:guid}/person",    Policies.Admin,            401, 403, 403, 400, Url: $"/api/v1/users/{Guid.Empty}/person"),
         new("GET /api/v1/audit-events",              Policies.AdminOrAuditor,   401, 403, 200, 200),
         new("GET /api/v1/audit-events/verify",       Policies.AdminOrAuditor,   401, 403, 200, 200),
         new("POST /api/v1/people/import",            Policies.Admin,            401, 403, 403, 400),

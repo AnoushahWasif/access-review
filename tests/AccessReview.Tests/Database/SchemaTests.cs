@@ -265,7 +265,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         await using var migrator = await db.OpenAsMigratorAsync();
         var ct = TestContext.Current.CancellationToken;
         var all = MigrationScripts.Embedded();
-        await MigrationRunner.ApplyAsync(migrator, all.Where(m => m.FileName != "0010_one_system_per_installation.sql").ToList(), ct);
+        await MigrationRunner.ApplyAsync(migrator, all.TakeWhile(m => m.FileName != "0010_one_system_per_installation.sql").ToList(), ct);
         const string github = "INSERT INTO systems (id, name, kind, github_installation_id) VALUES ($1, $2, 'github', 42)";
         await Sql.ExecAsync(migrator, github, Guid.CreateVersion7(), "GitHub org");
         await Sql.ExecAsync(migrator, github, Guid.CreateVersion7(), "GitHub org again");
@@ -286,7 +286,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         var first = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
         var second = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
 
-        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql 0005_audit_events.sql 0006_jobs.sql 0007_uploads.sql 0008_campaign_snapshot.sql 0009_totp_reset.sql 0010_one_system_per_installation.sql", string.Join(' ', first.Select(m => m.FileName)));
+        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql 0005_audit_events.sql 0006_jobs.sql 0007_uploads.sql 0008_campaign_snapshot.sql 0009_totp_reset.sql 0010_one_system_per_installation.sql 0011_users_no_person.sql", string.Join(' ', first.Select(m => m.FileName)));
         Assert.Empty(second);
     }
 }

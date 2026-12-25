@@ -64,7 +64,7 @@ flowchart LR
 | D1 | Huge or deeply broken uploads | TB2 | 5 MB request limit before parsing, 50,000 rows, 256 characters per field, streaming parse, import in the worker not the request | SR8 |
 | D2 | Hitting GitHub rate limits takes syncs down | TB3 | Respect `Retry-After` and reset headers, cap pages per sync, back off between retries, fail the run cleanly | SR13 |
 | D3 | Flooding job creation (sync spam) | TB1 | One running sync per system (409), Admin-only, rate limit on job-creating endpoints | SR8 |
-| E1 | Reviewing your own access | TB1 | Checked at assignment, reassignment and decision, against the person behind the login | SR6 |
+| E1 | Reviewing your own access | TB1 | Checked at assignment, reassignment and decision, against the person behind the login. The link is by exact email, or set by another Admin (audited). Campaigns warn about reviewers with no link, but don't block them, so an unlinked login is a remaining risk | SR6 |
 | E2 | An Admin promoting a user to Admin, or demoting the last Admin | TB1 | Role changes are Admin-only and audited. An Admin can't change their own role. The last active Admin can't be removed | SR7 |
 | E3 | An endpoint added later without authorization | Code | The fallback policy requires sign-in. A test fails if any endpoint lacks an explicit policy | SR6 |
 | E4 | SQL injection reaching DDL or the audit log | TB4 | EF Core parameters, raw SQL only through parameterised `FromSql`. The app role has no DDL and no UPDATE/DELETE on the audit log | SR10, SR11 |

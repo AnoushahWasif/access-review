@@ -65,6 +65,7 @@ export function CampaignPage() {
         <span className="rounded bg-slate-200 px-2 text-slate-900">{statusLabel[campaign.status]}</span> · due <span className="whitespace-nowrap">{campaign.dueOn}</span> · {progressText(campaign)}
       </p>
       <Snapshot detail={data} />
+      {campaign.status !== 'closed' && <UnknownReviewers detail={data} canFix={canChange(me)} />}
       {canChange(me) && campaign.status === 'draft' && <Activate detail={data} />}
       {canChange(me) && campaign.status === 'active' && <Close detail={data} onClosed={setClosedNote} />}
       {closedNote && (
@@ -117,6 +118,39 @@ function Snapshot({ detail }: { detail: CampaignDetail }) {
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+function UnknownReviewers({ detail, canFix }: { detail: CampaignDetail; canFix: boolean }) {
+  const unknown = detail.reviewers.filter((r) => !r.personKnown);
+  if (unknown.length === 0) {
+    return null;
+  }
+  return (
+    <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3">
+      <p className="font-medium">These reviewers aren’t linked to an HR record</p>
+      <p className="mt-1 text-sm">
+        If one of them has access in this campaign, the app can’t tell it’s their own.{' '}
+        {canFix ? (
+          <>
+            Set their HR record on the{' '}
+            <Link to="/users" className="text-blue-800 underline">
+              Users page
+            </Link>
+            .
+          </>
+        ) : (
+          'An Admin can set their HR record.'
+        )}
+      </p>
+      <ul className="mt-1 list-disc pl-5 text-sm">
+        {unknown.map((r) => (
+          <li key={r.userId} className="break-all">
+            {r.email ?? 'Unknown user'}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

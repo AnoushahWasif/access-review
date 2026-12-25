@@ -32,7 +32,7 @@ public sealed class PeopleImport(AppDbContext db, AuditLog audit, OrgCalendar ca
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
         // Two imports at once would each mark the other's new people as left.
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215317)", cancellationToken);
+        await new PersonUsers(db).LockAsync(cancellationToken);
 
         var existing = await db.People.ToDictionaryAsync(p => p.EmployeeId, StringComparer.Ordinal, cancellationToken);
         var inFile = file.People.ToDictionary(p => p.EmployeeId, StringComparer.Ordinal);
