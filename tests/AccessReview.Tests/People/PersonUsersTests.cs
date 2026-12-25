@@ -66,6 +66,22 @@ public sealed class PersonUsersTests(PostgresFixture postgres)
         Assert.Null(users["E6"]);
     }
 
+    // #91: an Admin's "no HR record" outlasts the email match.
+    [Fact]
+    public async Task ALoginMarkedAsHavingNoPersonIsNeverMatched()
+    {
+        var db = await StartAsync();
+        await using (var app = await db.OpenAsAppAsync())
+        {
+            await Sql.ExecAsync(app, "UPDATE users SET no_person = true WHERE id = $1", _alice);
+        }
+
+        var (linked, users) = await LinkAsync(db);
+
+        Assert.Equal(0, linked);
+        Assert.Null(users["E1"]);
+    }
+
     [Fact]
     public async Task ASecondRunChangesNothing()
     {

@@ -15,6 +15,9 @@ public sealed class AppUser : IdentityUser<Guid>
 
     public DateTimeOffset? DisabledAt { get; set; }
 
+    /// <summary>An Admin said this login belongs to nobody in the HR data, so it's never matched by email (#91).</summary>
+    public bool NoPerson { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

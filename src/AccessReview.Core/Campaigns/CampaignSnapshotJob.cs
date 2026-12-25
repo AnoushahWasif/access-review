@@ -46,7 +46,8 @@ public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, OrgCale
         var systems = await db.Systems
             .FromSql($"SELECT * FROM systems WHERE id = ANY({systemIds}) ORDER BY id FOR UPDATE")
             .AsNoTracking().ToListAsync(cancellationToken);
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215317)", cancellationToken);
+        var personUsers = new PersonUsers(db);
+        await personUsers.LockAsync(cancellationToken);
 
         var now = calendar.Now;
         var problems = new List<string>();
@@ -60,7 +61,7 @@ public sealed class CampaignSnapshotJob(AppDbContext db, AuditLog audit, OrgCale
             problems.Add("A chosen system no longer exists.");
         }
 
-        var peopleLinked = await new PersonUsers(db).LinkByEmailAsync(cancellationToken);
+        var peopleLinked = await personUsers.LinkByEmailAsync(cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         var items = problems.Count == 0 ? await ItemsAsync(campaign, systemIds, problems, now, cancellationToken) : [];
