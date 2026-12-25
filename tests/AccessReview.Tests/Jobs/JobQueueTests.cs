@@ -115,6 +115,58 @@ public sealed class JobQueueTests(PostgresFixture postgres)
         Assert.Equal(30, all.Distinct().Count());
     }
 
+    private async Task<DateTimeOffset?> RenewAsync(TestDatabase db, Job job, string worker)
+    {
+        await using var context = Context(db);
+        return await new JobQueue(context, _clock).RenewAsync(job, worker, Ct);
+    }
+
+    // #55: a job that runs longer than the lease keeps it, as long as its worker keeps renewing.
+    [Fact]
+    public async Task RenewingKeepsALongJobFromBeingClaimedAgain()
+    {
+        var db = await NewDatabaseAsync();
+        await EnqueueAsync(db);
+        var job = (await ClaimAsync(db, "w1"))!;
+
+        for (var beat = 0; beat < 10; beat++)
+        {
+            _clock.Advance(JobQueue.Lease / 2);
+            Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, await RenewAsync(db, job, "w1"));
+            Assert.Null(await ClaimAsync(db, "w2"));
+        }
+
+        Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, (await ReloadAsync(db, job.Id)).LockedUntil);
+        Assert.True(await CompleteAsync(db, job, "w1"));
+    }
+
+    [Fact]
+    public async Task AWorkerCantRenewAJobAnotherWorkerHasTaken()
+    {
+        var db = await NewDatabaseAsync();
+        await EnqueueAsync(db);
+        var first = (await ClaimAsync(db, "w1"))!;
+        _clock.Advance(JobQueue.Lease + TimeSpan.FromSeconds(1));
+        var second = (await ClaimAsync(db, "w2"))!;
+
+        Assert.Null(await RenewAsync(db, first, "w1"));
+
+        var stored = await ReloadAsync(db, first.Id);
+        Assert.Equal(("w2", second.LockedUntil), (stored.LockedBy, stored.LockedUntil));
+    }
+
+    [Fact]
+    public async Task AFinishedJobCantBeRenewed()
+    {
+        var db = await NewDatabaseAsync();
+        await EnqueueAsync(db);
+        var job = (await ClaimAsync(db, "w1"))!;
+        Assert.True(await CompleteAsync(db, job, "w1"));
+
+        Assert.Null(await RenewAsync(db, job, "w1"));
+        Assert.Null((await ReloadAsync(db, job.Id)).LockedUntil);
+    }
+
     [Fact]
     public async Task ACrashedWorkersJobComesBackAfterTheLeaseAndTheOldWorkerCannotFinishIt()
     {

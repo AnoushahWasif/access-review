@@ -90,6 +90,19 @@ public sealed partial class JobQueue(AppDbContext db, TimeProvider time)
             .SetProperty(j => j.FinishedAt, now), cancellationToken) == 1;
     }
 
+    /// <summary>
+    /// Extends the lease of a job this worker still holds, while its handler runs (#55). Returns the new end of
+    /// the lease, or null if another worker has taken the job.
+    /// </summary>
+    public async Task<DateTimeOffset?> RenewAsync(Job job, string workerId, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        var leaseEnd = time.GetUtcNow() + Lease;
+        var held = await Held(job, workerId).ExecuteUpdateAsync(
+            set => set.SetProperty(j => j.LockedUntil, (DateTimeOffset?)leaseEnd), cancellationToken) == 1;
+        return held ? leaseEnd : null;
+    }
+
     /// <summary>Queues a retry after a backoff, or marks the job failed after the last attempt.</summary>
     public async Task<bool> FailAsync(Job job, string workerId, string error, CancellationToken cancellationToken)
     {
