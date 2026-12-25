@@ -118,7 +118,6 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 - **GitHub's member API gives no email or last sign-in.** So GitHub accounts are linked to people by hand ([#82](https://github.com/AnoushahWasif/access-review/issues/82)), and they never get the dormant hint.
 - **Known bugs, still open:**
   - A login is linked to its person by exact email. An Admin whose login uses a different address from their HR record could be given their own grants to review ([#91](https://github.com/AnoushahWasif/access-review/issues/91)).
-  - Lease times come from each worker's clock, so two workers whose clocks disagree can misjudge each other's leases ([#55](https://github.com/AnoushahWasif/access-review/issues/55)).
 - **Not built:** email reminders, single sign-on with the company's identity provider, passkeys, two-person approval for sensitive admin actions, and anchoring the audit chain's head outside the database ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7), [#3](https://github.com/AnoushahWasif/access-review/issues/3), [#4](https://github.com/AnoushahWasif/access-review/issues/4)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
 - **Testing and deployment:**
   - Only Chromium is tested.

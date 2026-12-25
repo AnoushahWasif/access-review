@@ -49,8 +49,10 @@ public sealed partial class JobQueue(AppDbContext db, TimeProvider time)
     public async Task<Job?> ClaimAsync(string workerId, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workerId);
+        // Leases are set and judged by the database's clock, which every worker shares, so two workers whose
+        // clocks disagree can't misjudge each other's leases (#55). The worker's clock only decides when a
+        // queued job is due, where a few seconds either way does no harm.
         var now = time.GetUtcNow();
-        var leaseEnd = now + Lease;
 
         // A worker that died on the last attempt never reports back. Fail its job here rather
         // than run it a sixth time.
@@ -58,17 +60,17 @@ public sealed partial class JobQueue(AppDbContext db, TimeProvider time)
             UPDATE jobs
             SET status = 'failed', locked_until = NULL, locked_by = NULL, finished_at = {now},
                 last_error = 'The worker stopped responding during the last attempt.'
-            WHERE status = 'running' AND locked_until < {now} AND attempts >= {MaxAttempts}
+            WHERE status = 'running' AND locked_until < now() AND attempts >= {MaxAttempts}
             """, cancellationToken);
 
         // SKIP LOCKED: two workers never wait on or take the same row. A running job whose lease
         // ran out counts as runnable, which is how a crashed worker's job comes back.
         var claimed = await db.Jobs.FromSql($"""
             UPDATE jobs
-            SET status = 'running', attempts = attempts + 1, locked_until = {leaseEnd}, locked_by = {workerId}
+            SET status = 'running', attempts = attempts + 1, locked_until = now() + {Lease}, locked_by = {workerId}
             WHERE id = (
                 SELECT id FROM jobs
-                WHERE ((status = 'queued' AND run_after <= {now}) OR (status = 'running' AND locked_until < {now}))
+                WHERE ((status = 'queued' AND run_after <= {now}) OR (status = 'running' AND locked_until < now()))
                   AND attempts < {MaxAttempts}
                 ORDER BY run_after, id
                 LIMIT 1
@@ -91,16 +93,17 @@ public sealed partial class JobQueue(AppDbContext db, TimeProvider time)
     }
 
     /// <summary>
-    /// Extends the lease of a job this worker still holds, while its handler runs (#55). Returns the new end of
-    /// the lease, or null if another worker has taken the job.
+    /// Extends the lease of a job this worker still holds to a full lease from now, by the database's clock,
+    /// while its handler runs (#55). False if another worker has taken the job or it has finished.
     /// </summary>
-    public async Task<DateTimeOffset?> RenewAsync(Job job, string workerId, CancellationToken cancellationToken)
+    public async Task<bool> RenewAsync(Job job, string workerId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        var leaseEnd = time.GetUtcNow() + Lease;
-        var held = await Held(job, workerId).ExecuteUpdateAsync(
-            set => set.SetProperty(j => j.LockedUntil, (DateTimeOffset?)leaseEnd), cancellationToken) == 1;
-        return held ? leaseEnd : null;
+        ArgumentException.ThrowIfNullOrWhiteSpace(workerId);
+        return await db.Database.ExecuteSqlAsync($"""
+            UPDATE jobs SET locked_until = now() + {Lease}
+            WHERE id = {job.Id} AND status = 'running' AND locked_by = {workerId}
+            """, cancellationToken) == 1;
     }
 
     /// <summary>Queues a retry after a backoff, or marks the job failed after the last attempt.</summary>
