@@ -21,6 +21,8 @@ export interface ReviewerProgress {
   decided: number;
   open: number;
   overdue: number;
+  /** False if nobody has said who this login is, so their own access can’t be told apart. */
+  personKnown: boolean;
 }
 
 export interface CampaignDetail {

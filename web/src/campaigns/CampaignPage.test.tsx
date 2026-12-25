@@ -10,10 +10,10 @@ const firstItems = 'GET /campaigns/c1/items?page=1&pageSize=50';
 const users = {
   status: 200,
   body: [
-    { id: 'u1', email: 'lead@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'u3', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'u4', email: 'audit@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z' },
+    { id: 'u1', email: 'lead@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
+    { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
+    { id: 'u3', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
+    { id: 'u4', email: 'audit@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false },
   ],
 };
 
@@ -36,6 +36,30 @@ test('progress by reviewer and by system, with disabled and overdue reviewers ma
   expect(reviewers[1]).toHaveTextContent('49 decided, 1 open, 1 overdue');
   expect(within(screen.getByRole('region', { name: 'By system' })).getByRole('listitem')).toHaveTextContent('AWS199 decided, 1 open');
   expect(screen.getByText(/199 of 200 decided \(99%\)/)).toBeInTheDocument();
+});
+
+const withUnknown = () => detail({ reviewers: detail().reviewers.map((r) => ({ ...r, personKnown: r.userId !== 'u2' })) });
+
+test('reviewers without an HR record are named, with the fix for whoever can make it', async () => {
+  campaignApi('admin', withUnknown);
+  renderApp('/campaigns/c1');
+
+  const warning = (await screen.findByText('These reviewers aren’t linked to an HR record')).parentElement as HTMLElement;
+  expect(within(warning).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['owner@example.test']);
+  expect(within(warning).getByRole('link', { name: 'Users page' })).toHaveAttribute('href', '/users');
+});
+
+test('an auditor sees the warning without a link they can’t use, and a closed campaign has none', async () => {
+  campaignApi('auditor', withUnknown);
+  const { unmount } = renderApp('/campaigns/c1');
+  expect(await screen.findByText(/An Admin can set their HR record/)).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Users page' })).not.toBeInTheDocument();
+  unmount();
+
+  campaignApi('auditor', () => ({ ...withUnknown(), campaign: { ...withUnknown().campaign, status: 'closed' } }));
+  renderApp('/campaigns/c1');
+  await screen.findByRole('link', { name: /Download the evidence/ });
+  expect(screen.queryByText('These reviewers aren’t linked to an HR record')).not.toBeInTheDocument();
 });
 
 test('items show the person, the hints and the reviewer', async () => {
