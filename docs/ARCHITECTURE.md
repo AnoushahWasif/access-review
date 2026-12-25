@@ -126,7 +126,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Options: Amazon SQS; Hangfire; an in-memory queue in the web process; or a `jobs` table claimed with `FOR UPDATE SKIP LOCKED`.
 - Choice: the `jobs` table.
 - Why: about four job kinds, tens of jobs a day. The job is inserted in the same transaction as the change that needs it, so a campaign can never exist without its snapshot job. With SQS that needs an outbox. The in-memory queue loses jobs on restart. Hangfire works, but brings its own schema and a dashboard that needs its own authorization.
-- How it runs: each claim takes a 5-minute lease, which the worker renews every minute while the handler runs. If the job has been taken by another worker, the handler is stopped and records nothing (#55). Retries back off exponentially, up to 5 attempts, then the job is marked failed and shown to Admins. Every handler can run twice safely.
+- How it runs: each claim takes a 5-minute lease, which the worker renews every minute while the handler runs. If the job has been taken by another worker, the handler is stopped and records nothing. Lease times come from the database's clock, so workers whose clocks disagree still agree on leases (#55). Retries back off exponentially, up to 5 attempts, then the job is marked failed and shown to Admins. Every handler can run twice safely.
 - Cost: about 150 lines of our own code, and polling every 2 seconds. Hangfire is the fallback if this grows (scheduling, more job kinds).
 - Check: tests for two workers claiming concurrently (each job runs once), a crash before commit (the job runs again after the lease), lease renewal and a stopped handler when the job is taken, and retries and backoff.
 
