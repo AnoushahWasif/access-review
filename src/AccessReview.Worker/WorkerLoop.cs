@@ -57,6 +57,8 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
         Justification = "Any handler failure becomes the job's error and a retry, never a crashed worker.")]
     public async Task<bool> RunOnceAsync(CancellationToken cancellationToken)
     {
+        // By this worker's clock, the lease can't end before this plus a lease: the database set it later.
+        var claimedAt = time.GetUtcNow();
         Job? job;
         await using (var claimScope = scopes.CreateAsyncScope())
         {
@@ -71,7 +73,7 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
         // The handler stops when the host stops or when the heartbeat finds the lease gone.
         using var handlerStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        var heartbeat = KeepLeaseAsync(job, handlerStop, heartbeatStop.Token);
+        var heartbeat = KeepLeaseAsync(job, claimedAt + JobQueue.Lease, handlerStop, heartbeatStop.Token);
         try
         {
             // A fresh scope per job: nothing tracked by one job's DbContext leaks into the next.
@@ -130,18 +132,19 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
     /// </summary>
     [SuppressMessage("Design", "CA1031:Do not catch general exception types",
         Justification = "A database blip mustn't stop the job; it's logged and the next beat tries again.")]
-    private async Task KeepLeaseAsync(Job job, CancellationTokenSource handlerStop, CancellationToken stop)
+    private async Task KeepLeaseAsync(Job job, DateTimeOffset heldUntil, CancellationTokenSource handlerStop, CancellationToken stop)
     {
-        var heldUntil = job.LockedUntil ?? time.GetUtcNow();
+        // heldUntil is by this worker's clock, measured from before each call, so it errs on the early side.
         while (true)
         {
             try
             {
                 await Task.Delay(RenewEvery, time, stop);
+                var asked = time.GetUtcNow();
                 await using var scope = scopes.CreateAsyncScope();
-                if (await scope.ServiceProvider.GetRequiredService<JobQueue>().RenewAsync(job, WorkerId, stop) is { } until)
+                if (await scope.ServiceProvider.GetRequiredService<JobQueue>().RenewAsync(job, WorkerId, stop))
                 {
-                    heldUntil = until;
+                    heldUntil = asked + JobQueue.Lease;
                     continue;
                 }
                 LogLeaseTaken(job.Id, job.Kind);
