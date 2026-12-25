@@ -9,6 +9,9 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
 {
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(2);
 
+    /// <summary>How often a running job's lease is extended: well inside the lease, so one missed beat is fine.</summary>
+    public TimeSpan RenewEvery { get; set; } = JobQueue.Lease / 5;
+
     // A field for the [LoggerMessage] methods below to find.
     private readonly ILogger<WorkerLoop> _logger = logger;
 
@@ -65,6 +68,10 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
         }
 
         string? error = null;
+        // The handler stops when the host stops or when the heartbeat finds the lease gone.
+        using var handlerStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var heartbeatStop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var heartbeat = KeepLeaseAsync(job, handlerStop, heartbeatStop.Token);
         try
         {
             // A fresh scope per job: nothing tracked by one job's DbContext leaks into the next.
@@ -78,7 +85,7 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
             }
             else
             {
-                await handlers[0].RunAsync(job, cancellationToken);
+                await handlers[0].RunAsync(job, handlerStop.Token);
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -86,11 +93,21 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
             // Shutting down: not the job's fault, so no attempt is spent. Its lease brings it back.
             throw;
         }
+        catch (OperationCanceledException) when (handlerStop.IsCancellationRequested)
+        {
+            // The lease is gone, so this worker records nothing: whichever worker holds or next claims the job does.
+            return true;
+        }
         catch (Exception e)
         {
             LogJobFailed(e, job.Id, job.Kind, job.Attempts);
             // Admins see this on the job page; the stack trace stays in the log.
             error = $"{e.GetType().Name}: {e.Message}";
+        }
+        finally
+        {
+            await heartbeatStop.CancelAsync();
+            await heartbeat;
         }
 
         await using var finishScope = scopes.CreateAsyncScope();
@@ -106,6 +123,46 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
         return true;
     }
 
+    /// <summary>
+    /// Extends the job's lease every <see cref="RenewEvery"/> while its handler runs (#55), so a long job isn't
+    /// claimed and started again by another worker. Stops the handler once the lease is gone: when another
+    /// worker has taken the job, or when renewing has failed until the last lease ran out.
+    /// </summary>
+    [SuppressMessage("Design", "CA1031:Do not catch general exception types",
+        Justification = "A database blip mustn't stop the job; it's logged and the next beat tries again.")]
+    private async Task KeepLeaseAsync(Job job, CancellationTokenSource handlerStop, CancellationToken stop)
+    {
+        var heldUntil = job.LockedUntil ?? time.GetUtcNow();
+        while (true)
+        {
+            try
+            {
+                await Task.Delay(RenewEvery, time, stop);
+                await using var scope = scopes.CreateAsyncScope();
+                if (await scope.ServiceProvider.GetRequiredService<JobQueue>().RenewAsync(job, WorkerId, stop) is { } until)
+                {
+                    heldUntil = until;
+                    continue;
+                }
+                LogLeaseTaken(job.Id, job.Kind);
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception e)
+            {
+                LogRenewFailed(e, job.Id, job.Kind);
+                if (time.GetUtcNow() < heldUntil)
+                {
+                    continue;
+                }
+            }
+            await handlerStop.CancelAsync();
+            return;
+        }
+    }
+
     [LoggerMessage(Level = LogLevel.Error, Message = "The worker loop failed; trying again at the next poll")]
     private partial void LogLoopError(Exception exception);
 
@@ -115,4 +172,10 @@ internal sealed partial class WorkerLoop(IServiceScopeFactory scopes, TimeProvid
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "Job {JobId} ({Kind}) finished after its lease was taken by another worker; its result wasn't recorded")]
     private partial void LogLeaseLost(Guid jobId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({Kind}) was taken by another worker; stopping it here")]
+    private partial void LogLeaseTaken(Guid jobId, string kind);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't renew the lease of job {JobId} ({Kind}); trying again")]
+    private partial void LogRenewFailed(Exception exception, Guid jobId, string kind);
 }

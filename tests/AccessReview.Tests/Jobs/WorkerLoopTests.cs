@@ -119,6 +119,66 @@ public sealed class WorkerLoopTests(PostgresFixture postgres)
         Assert.Equal((JobStatus.Running, 1, (string?)null), (job.Status, job.Attempts, job.LastError));
     }
 
+    private static async Task SetAsync(ServiceProvider services, Guid id, string sql)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.ExecuteSqlRawAsync(sql, [id], Ct);
+    }
+
+    // #55: the heartbeat moves the lease on while the handler runs.
+    [Fact]
+    public async Task ARunningJobsLeaseIsRenewed()
+    {
+        DateTimeOffset? claimed = null, later = null;
+        ServiceProvider? provider = null;
+        await using var services = await StartAsync(new Handler("test.long", async (job, token) =>
+        {
+            claimed = job.LockedUntil;
+            await Task.Delay(TimeSpan.FromMilliseconds(600), token);
+            later = (await ReloadAsync(provider!, job.Id)).LockedUntil;
+        }));
+        provider = services;
+        var loop = services.GetRequiredService<WorkerLoop>();
+        loop.RenewEvery = TimeSpan.FromMilliseconds(100);
+        var id = await EnqueueAsync(services, "test.long");
+
+        Assert.True(await loop.RunOnceAsync(Ct));
+
+        Assert.True(later > claimed, $"lease {claimed:O} wasn't renewed (still {later:O})");
+        Assert.Equal(JobStatus.Succeeded, (await ReloadAsync(services, id)).Status);
+    }
+
+    [Fact]
+    public async Task AJobTakenByAnotherWorkerIsStoppedAndRecordsNothing()
+    {
+        var stopped = false;
+        ServiceProvider? provider = null;
+        await using var services = await StartAsync(new Handler("test.taken", async (job, token) =>
+        {
+            // What a second worker's claim does to the row once this worker's lease has run out.
+            await SetAsync(provider!, job.Id, "UPDATE jobs SET locked_by = 'other-worker', attempts = attempts + 1 WHERE id = {0}");
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30), token);
+            }
+            catch (OperationCanceledException)
+            {
+                stopped = true;
+                throw;
+            }
+        }));
+        provider = services;
+        var loop = services.GetRequiredService<WorkerLoop>();
+        loop.RenewEvery = TimeSpan.FromMilliseconds(100);
+        var id = await EnqueueAsync(services, "test.taken");
+
+        Assert.True(await loop.RunOnceAsync(Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct));
+
+        Assert.True(stopped);
+        var job = await ReloadAsync(services, id);
+        Assert.Equal((JobStatus.Running, "other-worker", 2, (string?)null), (job.Status, job.LockedBy, job.Attempts, job.LastError));
+    }
+
     [Fact]
     public async Task TheHostedLoopRunsQueuedJobsAndStopsWhenAsked()
     {
