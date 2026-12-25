@@ -71,7 +71,7 @@ public sealed class JobQueueTests(PostgresFixture postgres)
 
         Assert.Equal(id, job?.Id);
         Assert.Equal((JobStatus.Running, 1, "w1"), (job!.Status, job.Attempts, job.LockedBy));
-        Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, job.LockedUntil!.Value, TimeSpan.FromMilliseconds(1));
+        AssertFullLease(await LeaseLeftAsync(db, id));
         Assert.Null(await ClaimAsync(db, "w2"));
         Assert.True(await CompleteAsync(db, job, "w1"));
         var done = await ReloadAsync(db, id);
@@ -115,29 +115,46 @@ public sealed class JobQueueTests(PostgresFixture postgres)
         Assert.Equal(30, all.Distinct().Count());
     }
 
-    private async Task<DateTimeOffset?> RenewAsync(TestDatabase db, Job job, string worker)
+    private async Task<bool> RenewAsync(TestDatabase db, Job job, string worker)
     {
         await using var context = Context(db);
         return await new JobQueue(context, _clock).RenewAsync(job, worker, Ct);
     }
 
+    // Leases run on the database's clock (#55), so tests move them there, not on the test clock.
+    private static async Task SetLeaseAsync(TestDatabase db, Guid id, TimeSpan fromNow)
+    {
+        await using var context = Context(db);
+        await context.Database.ExecuteSqlAsync($"UPDATE jobs SET locked_until = now() + {fromNow} WHERE id = {id}", Ct);
+    }
+
+    private static Task ExpireLeaseAsync(TestDatabase db, Guid id) => SetLeaseAsync(db, id, TimeSpan.FromSeconds(-1));
+
+    private static async Task<TimeSpan> LeaseLeftAsync(TestDatabase db, Guid id)
+    {
+        await using var context = Context(db);
+        return await context.Database.SqlQuery<TimeSpan>($"SELECT locked_until - now() AS \"Value\" FROM jobs WHERE id = {id}")
+            .SingleAsync(Ct);
+    }
+
+    private static void AssertFullLease(TimeSpan left) =>
+        Assert.InRange(left, JobQueue.Lease - TimeSpan.FromSeconds(30), JobQueue.Lease);
+
     // #55: a job that runs longer than the lease keeps it, as long as its worker keeps renewing.
     [Fact]
-    public async Task RenewingKeepsALongJobFromBeingClaimedAgain()
+    public async Task RenewingGivesAFullLeaseByTheDatabasesClock()
     {
         var db = await NewDatabaseAsync();
-        await EnqueueAsync(db);
+        var id = await EnqueueAsync(db);
         var job = (await ClaimAsync(db, "w1"))!;
+        await SetLeaseAsync(db, id, TimeSpan.FromSeconds(5));
+        // A worker clock that's an hour off changes nothing.
+        _clock.Advance(TimeSpan.FromHours(1));
 
-        for (var beat = 0; beat < 10; beat++)
-        {
-            _clock.Advance(JobQueue.Lease / 2);
-            Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, await RenewAsync(db, job, "w1"));
-            Assert.Null(await ClaimAsync(db, "w2"));
-        }
+        Assert.True(await RenewAsync(db, job, "w1"));
 
-        // Postgres keeps microseconds; the test clock has finer ticks.
-        Assert.Equal(_clock.GetUtcNow() + JobQueue.Lease, (await ReloadAsync(db, job.Id)).LockedUntil!.Value, TimeSpan.FromMicroseconds(1));
+        AssertFullLease(await LeaseLeftAsync(db, id));
+        Assert.Null(await ClaimAsync(db, "w2"));
         Assert.True(await CompleteAsync(db, job, "w1"));
     }
 
@@ -145,14 +162,14 @@ public sealed class JobQueueTests(PostgresFixture postgres)
     public async Task AWorkerCantRenewAJobAnotherWorkerHasTaken()
     {
         var db = await NewDatabaseAsync();
-        await EnqueueAsync(db);
+        var id = await EnqueueAsync(db);
         var first = (await ClaimAsync(db, "w1"))!;
-        _clock.Advance(JobQueue.Lease + TimeSpan.FromSeconds(1));
+        await ExpireLeaseAsync(db, id);
         var second = (await ClaimAsync(db, "w2"))!;
 
-        Assert.Null(await RenewAsync(db, first, "w1"));
+        Assert.False(await RenewAsync(db, first, "w1"));
 
-        var stored = await ReloadAsync(db, first.Id);
+        var stored = await ReloadAsync(db, id);
         Assert.Equal(("w2", second.LockedUntil), (stored.LockedBy, stored.LockedUntil));
     }
 
@@ -164,20 +181,33 @@ public sealed class JobQueueTests(PostgresFixture postgres)
         var job = (await ClaimAsync(db, "w1"))!;
         Assert.True(await CompleteAsync(db, job, "w1"));
 
-        Assert.Null(await RenewAsync(db, job, "w1"));
+        Assert.False(await RenewAsync(db, job, "w1"));
         Assert.Null((await ReloadAsync(db, job.Id)).LockedUntil);
+    }
+
+    // #55: before, a worker whose clock ran ahead saw another worker's lease as over and started the job again.
+    [Fact]
+    public async Task AWorkerWhoseClockRunsAheadStillSeesTheLease()
+    {
+        var db = await NewDatabaseAsync();
+        await EnqueueAsync(db);
+        Assert.NotNull(await ClaimAsync(db, "w1"));
+
+        _clock.Advance(JobQueue.Lease + TimeSpan.FromMinutes(1));
+
+        Assert.Null(await ClaimAsync(db, "w2"));
     }
 
     [Fact]
     public async Task ACrashedWorkersJobComesBackAfterTheLeaseAndTheOldWorkerCannotFinishIt()
     {
         var db = await NewDatabaseAsync();
-        await EnqueueAsync(db);
+        var id = await EnqueueAsync(db);
         var first = (await ClaimAsync(db, "crashed"))!;
 
-        _clock.Advance(JobQueue.Lease - TimeSpan.FromSeconds(1));
+        await SetLeaseAsync(db, id, TimeSpan.FromSeconds(1));
         Assert.Null(await ClaimAsync(db, "w2"));
-        _clock.Advance(TimeSpan.FromSeconds(2));
+        await ExpireLeaseAsync(db, id);
         var second = await ClaimAsync(db, "w2");
 
         Assert.NotNull(second);
@@ -226,7 +256,7 @@ public sealed class JobQueueTests(PostgresFixture postgres)
         }
         Assert.Equal(5, (await ClaimAsync(db, "dies"))!.Attempts);
 
-        _clock.Advance(JobQueue.Lease + TimeSpan.FromSeconds(1));
+        await ExpireLeaseAsync(db, id);
         Assert.Null(await ClaimAsync(db, "w2"));
 
         var job = await ReloadAsync(db, id);
