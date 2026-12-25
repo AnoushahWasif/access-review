@@ -100,6 +100,10 @@ export const closeCampaign = (id: string, reason: string | null) =>
 export const reassignItem = (id: string, itemId: string, reviewerUserId: string, reason: string) =>
   api.put<CampaignItem>(`/campaigns/${id}/items/${itemId}/reviewer`, { reviewerUserId, reason });
 
+/** Moves all of one reviewer’s open items, or none of them. */
+export const reassignAll = (id: string, fromUserId: string, reviewerUserId: string, reason: string) =>
+  api.post<{ moved: number }>(`/campaigns/${id}/reassign`, { fromUserId, reviewerUserId, reason });
+
 export const evidenceUrl = (id: string) => `/api/v1/campaigns/${id}/evidence`;
 
 export const statusLabel = { draft: 'Draft', active: 'Active', closed: 'Closed' } as const;
