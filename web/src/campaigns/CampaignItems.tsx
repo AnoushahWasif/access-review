@@ -1,11 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent } from 'react';
-import { problemText } from '../api/problem';
+import { useId, useState } from 'react';
 import { useMe } from '../auth/session';
 import { hintText } from '../reviews/api';
 import { canChange } from '../shell/RequireRole';
-import { fetchUsers, usersKey } from '../users/api';
 import { campaignKey, fetchItems, itemPageSize, reassignItem, type CampaignDetail, type CampaignItem, type ItemFilter } from './api';
+import { ReassignForm } from './ReassignForm';
 
 const decisionLabel = { keep: 'Kept', revoke: 'Revoked', not_reviewed: 'Not reviewed' } as const;
 
@@ -163,43 +162,7 @@ function ItemRow({ item, reviewer }: { item: CampaignItem; reviewer: string }) {
 
 function Reassign({ campaignId, item }: { campaignId: string; item: CampaignItem }) {
   const queryClient = useQueryClient();
-  const ids = { to: useId(), reason: useId() };
   const [open, setOpen] = useState(false);
-  const [to, setTo] = useState('');
-  const [reason, setReason] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const { data: users } = useQuery({ queryKey: usersKey, queryFn: fetchUsers, enabled: open });
-  // Auditors can't decide anything, and disabled users can't sign in.
-  const candidates = (users ?? []).filter((u) => u.disabledAt === null && u.role !== 'auditor' && u.id !== item.reviewerUserId);
-
-  async function onSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!to) {
-      setProblem('Choose the new reviewer.');
-      return;
-    }
-    if (reason.trim() === '') {
-      setProblem('Write why. Every reassignment is recorded with its reason.');
-      return;
-    }
-    setBusy(true);
-    setProblem(null);
-    try {
-      await reassignItem(campaignId, item.id, to, reason.trim());
-      setOpen(false);
-      setReason('');
-      setTo('');
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['campaign-items', campaignId] }),
-        queryClient.invalidateQueries({ queryKey: campaignKey(campaignId) }),
-      ]);
-    } catch (error) {
-      setProblem(problemText(error));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   if (!open) {
     return (
@@ -209,46 +172,18 @@ function Reassign({ campaignId, item }: { campaignId: string; item: CampaignItem
     );
   }
   return (
-    <form onSubmit={(e) => void onSubmit(e)} className="mt-2 space-y-2 border-t border-slate-200 pt-2">
-      <div>
-        <label htmlFor={ids.to} className="block text-sm font-medium">
-          New reviewer
-        </label>
-        <select id={ids.to} value={to} onChange={(e) => setTo(e.target.value)} className="mt-1 block w-full min-h-11 rounded border border-slate-500 p-2">
-          <option value="">Choose…</option>
-          {candidates.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.email}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <label htmlFor={ids.reason} className="block text-sm font-medium">
-          Reason
-        </label>
-        <textarea
-          id={ids.reason}
-          value={reason}
-          maxLength={2000}
-          rows={2}
-          onChange={(e) => setReason(e.target.value)}
-          className="mt-1 block w-full rounded border border-slate-500 p-2"
-        />
-      </div>
-      {problem && (
-        <p role="alert" className="text-red-800">
-          {problem}
-        </p>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <button type="submit" disabled={busy} className="min-h-11 rounded bg-blue-800 px-4 font-medium text-white disabled:opacity-60">
-          Reassign
-        </button>
-        <button type="button" onClick={() => setOpen(false)} className="min-h-11 px-3 text-blue-800 underline">
-          Cancel
-        </button>
-      </div>
-    </form>
+    <ReassignForm
+      from={item.reviewerUserId}
+      action="Reassign"
+      onCancel={() => setOpen(false)}
+      onSubmit={async (to, reason) => {
+        await reassignItem(campaignId, item.id, to, reason);
+        setOpen(false);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['campaign-items', campaignId] }),
+          queryClient.invalidateQueries({ queryKey: campaignKey(campaignId) }),
+        ]);
+      }}
+    />
   );
 }

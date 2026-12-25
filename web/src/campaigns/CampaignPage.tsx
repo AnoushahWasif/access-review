@@ -14,10 +14,13 @@ import {
   evidenceUrl,
   fetchCampaign,
   progressText,
+  reassignAll,
   statusLabel,
   type CampaignDetail,
+  type ReviewerProgress,
 } from './api';
 import { CampaignItems } from './CampaignItems';
+import { ReassignForm } from './ReassignForm';
 
 export const snapshotPollMs = 2000;
 
@@ -87,7 +90,7 @@ export function CampaignPage() {
           Audit events for this campaign
         </Link>
       </p>
-      <Progress detail={data} />
+      <Progress detail={data} canMove={canChange(me) && campaign.status !== 'closed'} />
       {campaign.snapshotStatus === 'ready' && <CampaignItems detail={data} />}
     </>
   );
@@ -292,7 +295,46 @@ function Close({ detail, onClosed }: { detail: CampaignDetail; onClosed: (note: 
   );
 }
 
-function Progress({ detail }: { detail: CampaignDetail }) {
+function MoveOpenItems({ campaignId, reviewer, onMoved }: { campaignId: string; reviewer: ReviewerProgress; onMoved: (note: string | null) => void }) {
+  const refresh = useRefresh(campaignId);
+  const [open, setOpen] = useState(false);
+  const email = reviewer.email ?? 'Unknown user';
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(true);
+          onMoved(null);
+        }}
+        aria-label={`Move open items from ${email}`}
+        className="min-h-11 text-blue-800 underline"
+      >
+        Move open items
+      </button>
+    );
+  }
+  return (
+    <ReassignForm
+      from={reviewer.userId}
+      action={`Move ${String(reviewer.open)} open ${reviewer.open === 1 ? 'item' : 'items'}`}
+      label={`Move open items from ${email}`}
+      onCancel={() => setOpen(false)}
+      onSubmit={async (to, reason) => {
+        const { moved } = await reassignAll(campaignId, reviewer.userId, to, reason);
+        setOpen(false);
+        // The page can be behind: the count is what the server moved, not what the button said.
+        onMoved(moved === 0 ? `${email} had no open items left to move.` : `Moved ${String(moved)} open ${moved === 1 ? 'item' : 'items'} from ${email}.`);
+        await refresh();
+      }}
+    />
+  );
+}
+
+function Progress({ detail, canMove }: { detail: CampaignDetail; canMove: boolean }) {
+  // Kept here: a reviewer with nothing left drops off the list.
+  const [movedNote, setMovedNote] = useState<string | null>(null);
   if (detail.reviewers.length === 0 && detail.systems.length === 0) {
     return null;
   }
@@ -302,6 +344,11 @@ function Progress({ detail }: { detail: CampaignDetail }) {
         <h2 id="by-reviewer" className="text-lg font-semibold">
           By reviewer
         </h2>
+        {movedNote && (
+          <p role="status" className="mt-2">
+            {movedNote}
+          </p>
+        )}
         <ul className="mt-2 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
           {detail.reviewers.map((r) => (
             <li key={r.userId} className="p-3">
@@ -313,6 +360,7 @@ function Progress({ detail }: { detail: CampaignDetail }) {
                 {r.decided} decided, {r.open} open
                 {r.overdue > 0 && <span className="font-medium text-amber-900">, {r.overdue} overdue</span>}
               </p>
+              {canMove && r.open > 0 && <MoveOpenItems campaignId={detail.campaign.id} reviewer={r} onMoved={setMovedNote} />}
             </li>
           ))}
         </ul>

@@ -80,6 +80,7 @@ test('an auditor gets no controls that change anything', async () => {
   await screen.findByRole('list', { name: 'Items' });
   expect(screen.queryByRole('button', { name: /Close the campaign/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Reassign' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Move open items/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
   expect(api.calls.some((c) => c.path === '/users')).toBe(false);
 });
@@ -253,6 +254,48 @@ test('handing someone their own access is refused with the server’s reason', a
   await user.click(screen.getByRole('button', { name: 'Reassign' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('That user is the person whose access this is');
+});
+
+test('an admin moves everything a reviewer hadn’t decided', async () => {
+  let moved = false;
+  const api = campaignApi(
+    'admin',
+    () => (moved ? detail({ reviewers: detail().reviewers.map((r) => ({ ...r, open: r.userId === 'u2' ? 1 : 0, overdue: 0 })) }) : detail()),
+    {
+      'GET /users': users,
+      'POST /campaigns/c1/reassign': () => {
+        moved = true;
+        return { status: 200, body: { moved: 1 } };
+      },
+    },
+  );
+  const { user } = renderApp('/campaigns/c1');
+
+  // Only the reviewer with something open can be moved from.
+  await user.click(await screen.findByRole('button', { name: /^Move open items/ }));
+  const form = screen.getByRole('form', { name: 'Move open items from gone@example.test' });
+  await user.selectOptions(within(form).getByLabelText('New reviewer'), await within(form).findByRole('option', { name: 'owner@example.test' }));
+  await user.type(within(form).getByLabelText('Reason'), ' Left the company. ');
+  await user.click(within(form).getByRole('button', { name: 'Move 1 open item' }));
+
+  expect(await screen.findByText('Moved 1 open item from gone@example.test.')).toBeInTheDocument();
+  expect(api.calls.find((c) => c.path === '/campaigns/c1/reassign')?.body).toEqual({ fromUserId: 'u3', reviewerUserId: 'u2', reason: 'Left the company.' });
+  expect(await screen.findByRole('button', { name: 'Move open items from owner@example.test' })).toBeInTheDocument();
+});
+
+test('a refused move keeps the form and says why', async () => {
+  const title = "Nothing was moved: 1 of these items is about the new reviewer's own access";
+  campaignApi('admin', () => detail(), { 'GET /users': users, 'POST /campaigns/c1/reassign': { status: 409, body: { title } } });
+  const { user } = renderApp('/campaigns/c1');
+
+  await user.click(await screen.findByRole('button', { name: /^Move open items/ }));
+  const form = screen.getByRole('form', { name: 'Move open items from gone@example.test' });
+  await user.selectOptions(within(form).getByLabelText('New reviewer'), await within(form).findByRole('option', { name: 'owner@example.test' }));
+  await user.type(within(form).getByLabelText('Reason'), 'Covering.');
+  await user.click(within(form).getByRole('button', { name: 'Move 1 open item' }));
+
+  expect(await within(form).findByRole('alert')).toHaveTextContent(title);
+  expect(within(form).getByLabelText('Reason')).toHaveValue('Covering.');
 });
 
 test('decided items and closed campaigns can’t be reassigned', async () => {

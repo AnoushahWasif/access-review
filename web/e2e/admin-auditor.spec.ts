@@ -30,7 +30,7 @@ test.describe('auditor', () => {
 
     await page.goto(`/campaigns/${campaignId}`);
     await expect(page.getByRole('list', { name: 'Items' })).toBeVisible();
-    await expect(page.getByRole('button', { name: /Close the campaign|Reassign|Activate/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Close the campaign|Reassign|Move open items|Activate/ })).toHaveCount(0);
   });
 
   test('checks the audit chain and finds it intact', async ({ page }) => {
