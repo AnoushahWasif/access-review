@@ -85,7 +85,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - Bulk "keep" is allowed only for items with no risk hint and not privileged. The server checks this too: a bulk request that includes a flagged item fails whole.
 - If two tabs decide the same item, the second one gets 409 and sees the current decision.
 
-**C3. Reassign.** As an Admin, I move items to another reviewer (a manager left mid-campaign). The rule against reviewing your own access is checked again.
+**C3. Reassign.** As an Admin, I move items to another reviewer (a manager left mid-campaign). The rule against reviewing your own access is checked again. I can move one item, or everything a reviewer hasn't decided at once.
 
 **C4. Track progress.** As an Admin, I see progress per reviewer (decided, open, overdue) and per system. Reminders are on-screen only in v1, with no email.
 
