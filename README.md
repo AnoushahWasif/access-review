@@ -93,7 +93,7 @@ Running the tests: [docs/TESTING.md](docs/TESTING.md), and which test proves whi
 
 ```
 src/AccessReview.Core     rules, EF Core model, SQL migrations, imports, GitHub client, risk hints, audit chain, evidence
-src/AccessReview.Web      the HTTP API, sign-in, the migrate, bootstrap-admin and reset-totp commands; serves the web app
+src/AccessReview.Web      the HTTP API, sign-in, the migrate, bootstrap-admin, reset-totp and reseal-second-factor commands; serves the web app
 src/AccessReview.Worker   runs jobs: imports, GitHub syncs, campaign snapshots
 tests/AccessReview.Tests  unit and integration tests, including the access matrix
 web/src                   the React app
@@ -114,7 +114,7 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 
 ## Limitations
 
-- **The second-factor key can't be rotated.** TOTP keys are sealed with a key file kept outside the database ([#29](https://github.com/AnoushahWasif/access-review/issues/29)). Losing that file means every TOTP user has to be reset with `reset-totp` and enrol again ([#188](https://github.com/AnoushahWasif/access-review/issues/188)).
+- **Losing the second-factor key file locks out everyone with an authenticator app.** It's kept outside the database on purpose ([#29](https://github.com/AnoushahWasif/access-review/issues/29)), so back it up separately. It can be replaced without anyone enrolling again, but if it's lost, each user has to be reset with `reset-totp`.
 - **GitHub's member API gives no email or last sign-in.** So an Admin links each GitHub account to a person on the system's page. The app suggests a person when the login fits one name, but never links on a name alone. GitHub accounts never get the dormant hint.
 - **Logins and HR records:** a login is matched to its person by exact email. If the addresses differ, an Admin has to link them on the Users page. Until then the self-review check can't recognise that person. Campaigns warn about such reviewers but don't block. A person can have only one login.
 - **Not built:** email reminders, single sign-on with the company's identity provider, passkeys, two-person approval for sensitive admin actions, and anchoring the audit chain's head outside the database ([#6](https://github.com/AnoushahWasif/access-review/issues/6), [#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7), [#3](https://github.com/AnoushahWasif/access-review/issues/3), [#4](https://github.com/AnoushahWasif/access-review/issues/4)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).

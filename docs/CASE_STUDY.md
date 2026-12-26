@@ -49,6 +49,5 @@ The synthetic company (120 people, 317 grants across 5 systems) seeds through th
 
 ## What's next
 
-- **TOTP recovery:** an admin reset for a user's authenticator, and rotation of the key that seals them. Keys are sealed since [#29](https://github.com/AnoushahWasif/access-review/issues/29), and reused codes refused since [#31](https://github.com/AnoushahWasif/access-review/issues/31).
 - **Performance:** measure it at 1,000 people.
 - **Deployment:** a hosted demo, once a deployment option is approved ([DEPLOYMENT.md](DEPLOYMENT.md)).

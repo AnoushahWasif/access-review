@@ -12,9 +12,11 @@ internal static class IdentitySetup
     public static IServiceCollection AddAccessReviewIdentity(
         this IServiceCollection services,
         Func<IServiceProvider, string?> appConnectionString,
-        Func<IServiceProvider, string?> secondFactorKeyPath)
+        Func<IServiceProvider, string?> secondFactorKeyPath,
+        Func<IServiceProvider, string[]>? oldSecondFactorKeyPaths = null)
     {
-        services.AddSingleton(provider => SecondFactorSecrets.Load(secondFactorKeyPath(provider)));
+        services.AddSingleton(provider => SecondFactorSecrets.Load(
+            secondFactorKeyPath(provider), oldSecondFactorKeyPaths?.Invoke(provider) ?? []));
         // Shared with the worker later, and kept in the database so restarts keep sessions valid.
         services.AddDataProtection()
             .SetApplicationName("access-review")
