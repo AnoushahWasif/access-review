@@ -8,6 +8,7 @@ import { CsvImport } from '../imports/CsvImport';
 import { isFinished, useJob } from '../jobs/api';
 import { canChange } from '../shell/RequireRole';
 import { fetchUsers, usersKey } from '../users/api';
+import { AccountLinks } from './AccountLinks';
 import { changeOwner, fetchSyncRuns, fetchSystems, kindLabel, startSync, systemsKey, type ConnectedSystem } from './api';
 
 export function SystemPage() {
@@ -56,11 +57,13 @@ export function SystemPage() {
           title="Upload grants"
           hint="Columns: account_id, login, email, entitlement, privileged, last_login. One row per grant; the file replaces what this system had."
           onApplied={() => {
+            void queryClient.invalidateQueries({ queryKey: ['accounts', system.id] });
             void queryClient.invalidateQueries({ queryKey: ['sync-runs', system.id] });
             void queryClient.invalidateQueries({ queryKey: systemsKey });
           }}
         />
       )}
+      {canChange(me) && <AccountLinks systemId={system.id} />}
       <SyncRuns systemId={system.id} />
     </>
   );
@@ -147,6 +150,7 @@ function SyncNow({ system }: { system: ConnectedSystem }) {
 
   useEffect(() => {
     if (finished) {
+      void queryClient.invalidateQueries({ queryKey: ['accounts', system.id] });
       void queryClient.invalidateQueries({ queryKey: ['sync-runs', system.id] });
       void queryClient.invalidateQueries({ queryKey: systemsKey });
     }
