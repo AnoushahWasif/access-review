@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { csrf, fakeApi, me, type Call } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import type { ConnectedSystem, SyncRun } from './api';
+import type { Account, ConnectedSystem, SyncRun } from './api';
 
 const aws: ConnectedSystem = {
   id: 's1',
@@ -32,6 +32,9 @@ const run: SyncRun = {
   counts: { grantsAdded: 3, grantsRemoved: 0 },
   error: null,
 };
+
+const accountsOf = (system: string, undecided = true) => `GET /accounts?systemId=${system}${undecided ? '&undecided=true' : ''}&page=1&pageSize=50`;
+const noAccounts = { status: 200, body: { items: [], total: 0 } };
 
 test('admins and auditors get a Systems link, members don’t', async () => {
   fakeApi({ 'GET /auth/me': me({ role: 'member' }), 'GET /reviews/items?page=1&pageSize=100&state=open': { status: 200, body: { items: [], total: 0 } } });
@@ -178,6 +181,7 @@ test('an admin syncs a GitHub system and the page follows the job until it’s d
     'GET /auth/me': me({ role: 'admin' }),
     'GET /systems': { status: 200, body: [github] },
     'GET /users': users,
+    [accountsOf('s2')]: noAccounts,
     'GET /systems/s2/sync-runs': () => ({ status: 200, body: runs }),
     'POST /systems/s2/sync': { status: 202, body: { jobId: 'j1' } },
     'GET /jobs/j1': () => {
@@ -206,6 +210,7 @@ test('a sync already running is reported, not queued twice', async () => {
     'GET /auth/me': me({ role: 'admin' }),
     'GET /systems': { status: 200, body: [github] },
     'GET /users': users,
+    [accountsOf('s2')]: noAccounts,
     'GET /systems/s2/sync-runs': { status: 200, body: [] },
     'POST /systems/s2/sync': { status: 409, body: { title: 'A sync of this system is already queued or running' } },
   });
@@ -221,6 +226,7 @@ test('a failed job shows its error', async () => {
     'GET /auth/me': me({ role: 'admin' }),
     'GET /systems': { status: 200, body: [github] },
     'GET /users': users,
+    [accountsOf('s2')]: noAccounts,
     'GET /systems/s2/sync-runs': { status: 200, body: [] },
     'POST /systems/s2/sync': { status: 202, body: { jobId: 'j1' } },
     'GET /jobs/j1': { status: 200, body: { id: 'j1', status: 'failed', lastError: 'GitHub said 401: the App key is wrong' } },
@@ -240,6 +246,7 @@ test('an admin moves a system off an owner who can’t own it any more', async (
     'GET /systems': () => ({ status: 200, body: [system] }),
     'GET /systems/s1/sync-runs': { status: 200, body: [] },
     'GET /users': users,
+    [accountsOf('s1')]: noAccounts,
     'PATCH /systems/s1': (call) => {
       system = { ...system, ...(call.body as Partial<ConnectedSystem>) };
       return { status: 200, body: system };
@@ -271,6 +278,7 @@ test('choosing no owner sends null, and a refusal is shown in words', async () =
     'GET /systems': { status: 200, body: [{ ...aws, ownerUserId: 'u2' }] },
     'GET /systems/s1/sync-runs': { status: 200, body: [] },
     'GET /users': users,
+    [accountsOf('s1')]: noAccounts,
     'PATCH /systems/s1': { status: 400, body: { title: 'One or more validation errors occurred.', errors: { ownerUserId: ['The owner must be an active user who isn’t an Auditor.'] } } },
   });
   const { user } = renderApp('/systems/s1');
@@ -283,4 +291,65 @@ test('choosing no owner sends null, and a refusal is shown in words', async () =
   expect(await screen.findByRole('alert')).toHaveTextContent('The owner must be an active user who isn’t an Auditor.');
   expect(api.calls.find((c: Call) => c.method === 'PATCH')?.body).toEqual({ ownerUserId: null });
   expect(screen.queryByText('Owner changed.')).not.toBeInTheDocument();
+});
+
+const sam = { employeeId: 'E7', name: 'Sam Lee', email: 'sam.lee@example.test', status: 'left' as const };
+const accounts: Account[] = [
+  { id: 'a1', login: 'samlee92', email: null, linkSource: null, person: null, suggestion: sam },
+  { id: 'a2', login: 'deploy-bot', email: null, linkSource: null, person: null, suggestion: null },
+];
+
+function accountsApi(extra: Parameters<typeof fakeApi>[0] = {}) {
+  let list = accounts;
+  const decide = (id: string, change: Partial<Account>) => () => {
+    const decided = { ...accounts.find((a) => a.id === id), suggestion: null, linkSource: 'manual' as const, ...change } as Account;
+    list = list.filter((a) => a.id !== id);
+    return { status: 200, body: decided };
+  };
+  return fakeApi({
+    'GET /auth/me': me({ role: 'admin' }),
+    'GET /auth/csrf': csrf,
+    'GET /systems': { status: 200, body: [github] },
+    'GET /users': users,
+    'GET /systems/s2/sync-runs': { status: 200, body: [] },
+    [accountsOf('s2')]: () => ({ status: 200, body: { items: list, total: list.length } }),
+    'PUT /accounts/a1/person': decide('a1', { person: sam }),
+    'PUT /accounts/a2/person': decide('a2', {}),
+    ...extra,
+  });
+}
+
+test('a suggested person is linked in one click, and a bot is marked as nobody’s', async () => {
+  const api = accountsApi();
+  const { user } = renderApp('/systems/s2');
+
+  expect(await screen.findByText('Could be Sam Lee (E7), sam.lee@example.test, has left')).toBeInTheDocument();
+  expect(screen.getByText(/People choose their own logins, so check before you link/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Link samlee92 to Sam Lee' }));
+  expect(await screen.findByText('samlee92 is now linked to Sam Lee (E7).')).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText('samlee92')).not.toBeInTheDocument());
+
+  expect(screen.queryByRole('button', { name: /^Link deploy-bot/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Choose the person for deploy-bot' }));
+  await user.click(within(screen.getByRole('form', { name: 'Person for deploy-bot' })).getByRole('button', { name: 'No person' }));
+
+  expect(await screen.findByText('Nothing left to link.')).toBeInTheDocument();
+  expect(api.calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([{ employeeId: 'E7' }, { personId: null }]);
+});
+
+test('all accounts can be listed to fix a wrong link, and a refusal is shown', async () => {
+  const linked: Account = { id: 'a3', login: 'kim', email: 'kim@example.test', linkSource: 'email', person: { ...sam, name: 'Kim', employeeId: 'E8', status: 'active' }, suggestion: null };
+  accountsApi({
+    [accountsOf('s2', false)]: { status: 200, body: { items: [linked], total: 1 } },
+    'PUT /accounts/a3/person': { status: 400, body: { errors: { employeeId: ['Nobody in the HR data has that employee ID.'] } } },
+  });
+  const { user } = renderApp('/systems/s2');
+
+  await user.selectOptions(await screen.findByLabelText('Show'), 'All accounts');
+  expect(await screen.findByText('Kim (E8), matched by email')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Choose the person for kim' }));
+  await user.type(screen.getByLabelText('Employee ID'), 'E99');
+  await user.click(within(screen.getByRole('form', { name: 'Person for kim' })).getByRole('button', { name: 'Link' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('kim: Nobody in the HR data has that employee ID.');
 });

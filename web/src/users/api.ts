@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import type { PersonChoice } from '../people/PersonForm';
 
 export interface User {
   id: string;
@@ -20,8 +21,6 @@ export const fetchUsers = () => api.get<User[]>('/users');
 export const roleLabel: Record<User['role'], string> = { admin: 'Admin', auditor: 'Auditor', member: 'Member' };
 
 export const changeUser = (id: string, change: { role?: User['role']; disabled?: boolean }) => api.patch<User>(`/users/${id}`, change);
-
-export type PersonChoice = { employeeId: string } | { noPerson: true };
 
 export const setPerson = (id: string, choice: PersonChoice) => api.put<{ user: User; ownItems: number }>(`/users/${id}/person`, choice);
 

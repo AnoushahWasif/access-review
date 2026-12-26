@@ -7,6 +7,7 @@
 - A Remediations page: owners mark their removals done, and Admins hand one to a new owner, with a recorded reason, when its owner was disabled or is missing (#103).
 - An Admin can link a login to its HR record by employee ID on the Users page, or mark it as having none, for logins whose email differs from the HR file. Campaigns name the reviewers who have neither. An Admin can't set their own, and both actions are in the audit log (#91).
 - An Admin can move all of a reviewer's open items to someone else at once, with one reason, from the campaign page. If any of them is about the new reviewer's own access, nothing moves (#102).
+- The system page lists accounts with no person, so an Admin can link them there. Until now that needed the API. When a login fits exactly one name or email in the HR data, the app suggests that person, and the Admin confirms (#82).
 
 ### Fixed
 - Closing a campaign with an open item about its own reviewer's access is now refused with a list of those items, not a server error (#91).

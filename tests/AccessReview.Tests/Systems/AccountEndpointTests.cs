@@ -117,6 +117,54 @@ public sealed class AccountEndpointTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task UndecidedAccountsComeWithASuggestionUntilSomeoneDecides()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+        await using (var db = await app.Db.OpenAsAppAsync())
+        {
+            await Sql.ExecAsync(db, "UPDATE accounts SET login = 'bob' WHERE login = 'bot'");
+        }
+        var account = await IdAsync(app, c => c.Accounts.Where(a => a.Login == "bob"), a => a.Id);
+        const string Undecided = "/api/v1/accounts?undecided=true";
+
+        var page = await (await admin.GetAsync(Browsing.Url(Undecided), Ct)).JsonAsync();
+
+        var item = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal(("E2", JsonValueKind.Null), (
+            item.GetProperty("suggestion").GetProperty("employeeId").GetString(), item.GetProperty("person").ValueKind));
+
+        // Deciding "no person" takes it off the list, though it still has none.
+        using var none = await PutAsync(admin, account, new { personId = (Guid?)null });
+        Assert.Equal(HttpStatusCode.OK, none.StatusCode);
+        var after = await (await admin.GetAsync(Browsing.Url(Undecided), Ct)).JsonAsync();
+        var unlinked = await (await admin.GetAsync(Browsing.Url("/api/v1/accounts?unlinked=true"), Ct)).JsonAsync();
+        Assert.Equal((0, 1), (after.GetProperty("total").GetInt32(), unlinked.GetProperty("total").GetInt32()));
+        Assert.Equal(JsonValueKind.Null, unlinked.GetProperty("items")[0].GetProperty("suggestion").ValueKind);
+    }
+
+    [Fact]
+    public async Task AnEmployeeIdLinksAndABadOneChangesNothing()
+    {
+        await using var app = await StartAsync();
+        using var admin = await AdminAsync(app);
+        var bot = await IdAsync(app, c => c.Accounts.Where(a => a.Login == "bot"), a => a.Id);
+
+        using var unknown = await PutAsync(admin, bot, new { employeeId = "E999" });
+        using var blank = await PutAsync(admin, bot, new { employeeId = " " });
+        using var both = await PutAsync(admin, bot, new { employeeId = "E2", automatic = true });
+        Assert.All([unknown, blank, both], r => Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode));
+        Assert.DoesNotContain(await ChainAsync(app.Db), e => e.TargetId == bot);
+
+        using var linked = await PutAsync(admin, bot, new { employeeId = " E2 " });
+
+        Assert.Equal(HttpStatusCode.OK, linked.StatusCode);
+        var body = await linked.JsonAsync();
+        Assert.Equal(("Bob", AccountLinker.Manual), (
+            body.GetProperty("person").GetProperty("name").GetString(), body.GetProperty("linkSource").GetString()));
+    }
+
+    [Fact]
     public async Task AnUnknownPersonIs400AndAnUnknownAccount404()
     {
         await using var app = await StartAsync();
