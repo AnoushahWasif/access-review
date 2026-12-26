@@ -20,6 +20,8 @@ internal static class AccessMatrix
         new("POST /api/v1/auth/totp",                Anonymous,                 400, 400, 400, 400),
         new("GET /{*path:spa}",                      Anonymous,                 200, 200, 200, 200, Url: "/reviews"),
         new("GET /api/v1/auth/me",                   Policies.SignedIn,         401, 200, 200, 200),
+        new("GET /api/v1/auth/recovery-codes",       Policies.SignedIn,         401, 200, 200, 200),
+        new("POST /api/v1/auth/recovery-codes",      Policies.SignedIn,         401, 400, 400, 400),
         new("POST /api/v1/invitations",              Policies.Admin,            401, 403, 403, 400),
         new("POST /api/v1/invitations/preview",      Anonymous,                 404, 404, 404, 404),
         new("POST /api/v1/invitations/accept",       Anonymous,                 404, 404, 404, 404),

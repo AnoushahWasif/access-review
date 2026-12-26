@@ -318,7 +318,7 @@ public sealed class TotpResetTests(PostgresFixture postgres)
 
         var events = await ChainAsync(app.Db);
 
-        string[] actions = ["invitation.created", "user.totp_reset", "user.totp_enrolled"];
+        string[] actions = ["invitation.created", "user.totp_reset", "user.totp_enrolled", "user.recovery_codes_made"];
         Assert.Equal(actions, events.Select(e => e.Action));
         Assert.Equal((adminId, member.Id), (events[1].ActorUserId!.Value, events[1].TargetId!.Value));
         Assert.Equal((member.Id, member.Id), (events[2].ActorUserId!.Value, events[2].TargetId!.Value));

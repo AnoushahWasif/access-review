@@ -1,4 +1,7 @@
+using System.Security.Claims;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Audit;
+using AccessReview.Core.Database;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 
@@ -16,6 +19,9 @@ internal static class AuthEndpoints
         auth.MapPost("/totp", TotpAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
         auth.MapPost("/logout", LogoutAsync).RequireAuthorization(Policies.SignedIn);
         auth.MapGet("/me", MeAsync).RequireAuthorization(Policies.SignedIn);
+        auth.MapGet("/recovery-codes", CountRecoveryCodesAsync).RequireAuthorization(Policies.SignedIn);
+        auth.MapPost("/recovery-codes", NewRecoveryCodesAsync).RequireAuthorization(Policies.SignedIn)
+            .RequireRateLimiting(AuthSetup.SignInRateLimit);
         return auth;
     }
 
@@ -59,27 +65,105 @@ internal static class AuthEndpoints
         return SignInFailed();
     }
 
-    private static async Task<IResult> TotpAsync(TotpRequest request, SignInManager<AppUser> signIn)
+    private static async Task<IResult> TotpAsync(
+        TotpRequest request, SignInManager<AppUser> signIn, UserManager<AppUser> users, AppDbContext db, AuditLog audit,
+        CancellationToken cancellationToken)
     {
-        SignInResult result;
         if (!string.IsNullOrWhiteSpace(request.RecoveryCode))
         {
-            result = await signIn.TwoFactorRecoveryCodeSignInAsync(request.RecoveryCode.Replace(" ", "", StringComparison.Ordinal));
+            return await RecoverAsync(request.RecoveryCode, signIn, users, db, audit, cancellationToken);
         }
-        else if (!string.IsNullOrWhiteSpace(request.Code))
+        if (string.IsNullOrWhiteSpace(request.Code))
         {
-            var code = request.Code.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
-            result = await signIn.TwoFactorAuthenticatorSignInAsync(code, isPersistent: false, rememberClient: false);
+            return InvalidCode("Enter the 6-digit code from your authenticator app, or a recovery code.");
         }
-        else
-        {
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["code"] = ["Enter the 6-digit code from your authenticator app, or a recovery code."],
-            });
-        }
+        var result = await signIn.TwoFactorAuthenticatorSignInAsync(Digits(request.Code), isPersistent: false, rememberClient: false);
         return result.Succeeded ? Results.Ok(new SignInStatus("signed_in")) : SignInFailed();
     }
+
+    private static async Task<IResult> RecoverAsync(
+        string typed, SignInManager<AppUser> signIn, UserManager<AppUser> users, AppDbContext db, AuditLog audit,
+        CancellationToken cancellationToken)
+    {
+        // Identity checks these for an authenticator code but not for a recovery code, so someone disabled or
+        // locked out after the password step would still get in.
+        var user = await signIn.GetTwoFactorAuthenticationUserAsync();
+        if (user is null || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
+        {
+            return SignInFailed();
+        }
+
+        // The code is used up only if its audit event is written too.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var result = await signIn.TwoFactorRecoveryCodeSignInAsync(RecoveryCodes.Normalize(typed));
+        if (!result.Succeeded)
+        {
+            return SignInFailed();
+        }
+        await audit.WriteAsync(user.Id, "user.recovery_code_used", "user", user.Id,
+            new { Left = await users.CountRecoveryCodesAsync(user) }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new SignInStatus("signed_in"));
+    }
+
+    private static async Task<IResult> CountRecoveryCodesAsync(ClaimsPrincipal principal, UserManager<AppUser> users)
+    {
+        var user = await users.GetUserAsync(principal);
+        return user is null
+            ? Results.Unauthorized()
+            : Results.Ok(new RecoveryCodesLeft(await users.CountRecoveryCodesAsync(user)));
+    }
+
+    /// <summary>
+    /// New codes replace the old ones. A current authenticator code is needed as well as the session, so a browser
+    /// left signed in isn't enough to walk away with a second factor.
+    /// </summary>
+    private static async Task<IResult> NewRecoveryCodesAsync(
+        NewRecoveryCodesRequest request, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db,
+        AuditLog audit, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(request.Code))
+        {
+            return InvalidCode("Enter the 6-digit code from your authenticator app.");
+        }
+        var user = await users.GetUserAsync(principal);
+        if (user is null)
+        {
+            return Results.Unauthorized();
+        }
+        if (!user.TwoFactorEnabled)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "You don't sign in with an authenticator app", detail: "Recovery codes only stand in for one.");
+        }
+
+        // Checked before the transaction, so a wrong guess still counts towards lockout.
+        if (await users.IsLockedOutAsync(user)
+            || !await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, Digits(request.Code)))
+        {
+            if (!await users.IsLockedOutAsync(user))
+            {
+                await users.AccessFailedAsync(user);
+            }
+            return InvalidCode("That code didn't work. Each code works once, so wait for your app to show the next one.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var codes = await RecoveryCodes.IssueAsync(users, user, audit, cancellationToken);
+        if (codes is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Your account changed meanwhile", detail: "Try again with your app's next code.");
+        }
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(new NewRecoveryCodes(codes));
+    }
+
+    private static string Digits(string code) =>
+        code.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
+
+    private static IResult InvalidCode(string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = [message] });
 
     private static async Task<IResult> LogoutAsync(SignInManager<AppUser> signIn)
     {
@@ -109,6 +193,12 @@ internal static class AuthEndpoints
 internal sealed record LoginRequest(string? Email, string? Password);
 
 internal sealed record TotpRequest(string? Code, string? RecoveryCode);
+
+internal sealed record NewRecoveryCodesRequest(string? Code);
+
+internal sealed record NewRecoveryCodes(IReadOnlyList<string> RecoveryCodes);
+
+internal sealed record RecoveryCodesLeft(int Left);
 
 internal sealed record SignInStatus(string Status);
 
