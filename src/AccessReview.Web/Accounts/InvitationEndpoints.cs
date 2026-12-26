@@ -151,8 +151,17 @@ internal static class InvitationEndpoints
         await invitations.RevokeOtherInvitationsAsync(invitation, user.Id, cancellationToken);
         await audit.WriteAsync(user.Id, "invitation.accepted", "invitation", invitation.Id,
             new { UserId = user.Id, user.Role, Totp = secret is not null }, cancellationToken);
+        IReadOnlyList<string>? recoveryCodes = null;
+        if (secret is not null)
+        {
+            recoveryCodes = await RecoveryCodes.IssueAsync(users, user, audit, cancellationToken);
+            if (recoveryCodes is null)
+            {
+                return ChangedMeanwhile();
+            }
+        }
         await transaction.CommitAsync(cancellationToken);
-        return Results.Created((string?)null, new SignInStatus("account_created"));
+        return Results.Created((string?)null, new Accepted("account_created", recoveryCodes));
     }
 
     /// <summary>
@@ -201,14 +210,18 @@ internal static class InvitationEndpoints
         var enabled = await users.SetTwoFactorEnabledAsync(user, true);
         if (!enabled.Succeeded)
         {
-            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
-                title: "The account changed while you were enrolling", detail: "Try the link again.");
+            return ChangedMeanwhile();
         }
         await users.ResetAccessFailedCountAsync(user);
 
         await audit.WriteAsync(user.Id, "user.totp_enrolled", "user", user.Id, null, cancellationToken);
+        var recoveryCodes = await RecoveryCodes.IssueAsync(users, user, audit, cancellationToken);
+        if (recoveryCodes is null)
+        {
+            return ChangedMeanwhile();
+        }
         await transaction.CommitAsync(cancellationToken);
-        return Results.Ok(new SignInStatus("totp_enrolled"));
+        return Results.Ok(new Accepted("totp_enrolled", recoveryCodes));
     }
 
     private static string? OpenEnrolment(IDataProtectionProvider dataProtection, string? enrolment, Guid invitationId)
@@ -238,6 +251,9 @@ internal static class InvitationEndpoints
         title: "This link can't be used",
         detail: "It may have expired or been used already. Ask an admin for a new one.");
 
+    private static IResult ChangedMeanwhile() => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+        title: "The account changed while you were enrolling", detail: "Try the link again.");
+
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 }
@@ -250,5 +266,8 @@ internal sealed record TokenRequest(string? Token);
 
 internal sealed record InvitationPreview(
     string Email, string Role, bool TotpRequired, string TotpSecret, string TotpUri, string Enrolment, bool Reset);
+
+/// <param name="RecoveryCodes">Shown this once; null when no authenticator app was set up.</param>
+internal sealed record Accepted(string Status, IReadOnlyList<string>? RecoveryCodes);
 
 internal sealed record AcceptRequest(string? Token, string? Password, string? Enrolment, string? Code);

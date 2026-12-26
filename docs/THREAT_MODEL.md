@@ -93,7 +93,7 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 | SR15 | Secrets never appear in logs, problem details or API responses. Planted-secret log test |
 | SR16 | The GitHub App asks only for read permissions. The private key is read from a file |
 | SR17 | Containers run as non-root with a read-only filesystem, base images pinned by digest. CI runs Gitleaks, Semgrep, Trivy, and dependency audits (`dotnet list package --vulnerable`, `npm audit` for the web app) |
-| SR18 | TOTP keys are sealed (AES-GCM) and recovery codes kept as HMACs, both bound to the user, with a key read from a file outside the database (#29). A user with TOTP on always gets the TOTP step, even if their key can't be read. The key can be replaced without re-enrolling (#188) |
+| SR18 | TOTP keys are sealed (AES-GCM) and recovery codes kept as HMACs, both bound to the user, with a key read from a file outside the database (#29). A user with TOTP on always gets the TOTP step, even if their key can't be read. The key can be replaced without re-enrolling (#188). Recovery codes are shown once, work once, and need a current authenticator code to replace. Making and using them is audited without the codes (#222) |
 | SR19 | TOTP reset (#184): Admin only, never on yourself, audited, ends the user's sessions and deletes their key and recovery codes. The reset link is single use, valid 24 hours, hashed at rest, replaces any earlier one, and also needs the account's password, with wrong ones counting towards lockout. `reset-totp` on the server does the same when no Admin can sign in |
 
 ## Known limits

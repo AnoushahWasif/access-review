@@ -9,8 +9,10 @@
 - An Admin can move all of a reviewer's open items to someone else at once, with one reason, from the campaign page. If any of them is about the new reviewer's own access, nothing moves (#102).
 - The system page lists accounts with no person, so an Admin can link them there. Until now that needed the API. When a login fits exactly one name or email in the HR data, the app suggests that person, and the Admin confirms (#82).
 - The key that seals authenticator keys can be replaced without anyone enrolling again. List the old key in `App:OldSecondFactorKeyPaths`, run `reseal-second-factor`, then remove it (#188).
+- Setting up an authenticator app now ends with 10 recovery codes, shown once. The new account page (your email in the header) says how many are left and makes new ones, after a code from the app. Making and using them is in the audit log, without the codes. Until now sign-in accepted recovery codes, but the app never gave anyone any (#222).
 
 ### Fixed
+- A recovery code no longer signs in someone who was disabled or locked out after entering their password (#222).
 - Closing a campaign with an open item about its own reviewer's access is now refused with a list of those items, not a server error (#91).
 - Behind a proxy that ends TLS, HSTS is now sent and the sign-in rate limit counts each client, not the proxy. Forwarded headers are read only from the addresses in `App:TrustedProxies` (#12).
 - Two Admins creating a system for the same GitHub installation at the same moment can no longer both succeed. A unique index decides, and the loser gets the usual 409. `migrate` stops, naming the installation, if a database already has two systems for one (#83).

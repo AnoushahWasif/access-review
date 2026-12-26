@@ -21,7 +21,9 @@ export interface Acceptance {
 
 export const previewInvitation = (token: string) => api.post<InvitationPreview>('/invitations/preview', { token });
 
-export const acceptInvitation = (acceptance: Acceptance) => api.post('/invitations/accept', acceptance);
+/** recoveryCodes is null when no authenticator app was set up. */
+export const acceptInvitation = (acceptance: Acceptance) =>
+  api.post<{ status: string; recoveryCodes?: string[] | null }>('/invitations/accept', acceptance);
 
 /** The token from "#token=…". It travels in the fragment so it never reaches a server log or a Referer header. */
 export function tokenFromHash(hash: string): string | null {

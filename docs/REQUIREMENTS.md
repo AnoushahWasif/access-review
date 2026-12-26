@@ -49,6 +49,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - The invite link is single use, expires after 72 hours, and only a hash of its token is stored.
 - Accepting it with a password under 12 characters, or one found in the built-in common-password list, fails with a message saying which rule was broken.
 - Admins can't finish sign-in without TOTP. Reviewers and auditors can turn it on. (Passkeys are later.)
+- Setting up an authenticator app shows 10 recovery codes once. Each signs in once in place of the app. A signed-in user can see how many are left and replace them, after a code from the app.
 
 **S3. Import people.** As an Admin, I upload the HR export (`people.csv`: employee id, email, name, department, manager's employee id, status, end date).
 - The import is all or nothing: one bad row rejects the file with a list of every problem (row number, column, reason), up to 100.

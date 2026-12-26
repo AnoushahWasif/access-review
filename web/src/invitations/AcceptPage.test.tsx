@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { csrf, fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { groupedSecret, tokenFromHash } from './api';
@@ -51,6 +51,23 @@ test('a member sets a password and the token leaves the address bar', async () =
   const accept = api.calls.find((c) => c.path === '/invitations/accept');
   expect(accept?.body).toEqual({ token: 'tok-123', password });
   expect(accept?.headers['x-xsrf-token']).toBe('csrf-anonymous');
+  // No authenticator app, so nothing for a recovery code to stand in for.
+  expect(screen.queryByRole('list', { name: 'Your recovery codes' })).not.toBeInTheDocument();
+});
+
+test('setting up an authenticator app ends with the recovery codes, shown once', async () => {
+  const recoveryCodes = ['BCDFG-HJKMN', 'PQRTV-WXY23'];
+  acceptApi(adminPreview, { status: 201, body: { status: 'account_created', recoveryCodes } });
+  const { user } = renderApp('/accept#token=tok-123');
+
+  await choosePassword(user);
+  await user.type(screen.getByLabelText('6-digit code from the app'), '123456');
+  await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+  const list = await screen.findByRole('list', { name: 'Your recovery codes' });
+  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(recoveryCodes);
+  expect(screen.getByText(/They won’t be shown again/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Sign in' })).toBeInTheDocument();
 });
 
 test('an admin must scan the QR code and enter a code before the account is made', async () => {

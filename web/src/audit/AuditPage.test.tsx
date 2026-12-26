@@ -229,6 +229,8 @@ test('helpers: unknown actions pass through, data of any shape becomes lines', (
   expect(actionText('system.owner_changed')).toBe('System owner changed');
   expect(actionText('user.totp_reset')).toBe('Authenticator reset');
   expect(actionText('user.totp_enrolled')).toBe('New authenticator set up');
+  expect(actionText('user.recovery_codes_made')).toBe('Recovery codes made');
+  expect(actionText('user.recovery_code_used')).toBe('Signed in with a recovery code');
   expect(actionText('brand.new')).toBe('brand.new');
   expect(dataLines({ systems: 2, ids: ['a'], note: 'x' })).toEqual(['systems: 2', 'ids: ["a"]', 'note: x']);
   expect(dataLines({ from: 'u1', to: null, reason: 'Left' }, { from: 'lead@example.test' })).toEqual([

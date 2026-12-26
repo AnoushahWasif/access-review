@@ -47,7 +47,7 @@ export function fakeApi(routes: Record<string, Handler | Reply>) {
 
 export const csrf = { status: 200, body: { token: 'csrf-anonymous' } };
 
-export function me(overrides: Partial<{ email: string; role: string }> = {}) {
+export function me(overrides: Partial<{ email: string; role: string; totpEnabled: boolean }> = {}) {
   return {
     status: 200,
     body: { id: 'u1', email: 'lead@example.test', role: 'member', totpEnabled: false, csrfToken: 'csrf-signed-in', ...overrides },
