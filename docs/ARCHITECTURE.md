@@ -287,7 +287,8 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /systems/{id}/sync` | Admin | GitHub systems → 202 + job id. 409 if a sync is already running |
 | `POST /systems/{id}/import` | Admin | CSV systems, same limits as people → 202 |
 | `GET /systems/{id}/sync-runs` | Admin, Auditor | |
-| `GET /accounts?unlinked=true` · `PUT /accounts/{id}/person` | Admin | Manual link or unlink |
+| `GET /accounts?unlinked=true` · `?undecided=true` | Admin | `undecided` leaves out accounts an Admin marked as nobody's, and adds a suggested person when the login fits exactly one |
+| `PUT /accounts/{id}/person` | Admin | `{ employeeId }` or `{ personId }` links by hand, `{ personId: null }` says it's nobody's, `{ automatic: true }` goes back to email matching |
 | `GET /jobs/{id}` | Admin | Status and error for the job pages |
 | `POST /campaigns` | Admin | Name, system ids, due date → 202 + campaign id. Draft until the snapshot job finishes |
 | `GET /campaigns` · `GET /campaigns/{id}` | Admin, Auditor | Progress per reviewer and per system |

@@ -67,6 +67,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 
 **S6. Link accounts to people.** Accounts link to people automatically by exact email match (case-insensitive). An Admin can link or unlink by hand, and manual links survive later syncs.
 - Accounts with no link show up as "unlinked", and so do accounts whose email matches two people.
+- For an unlinked account, the app suggests a person when its login fits exactly one name or email. It never links on that alone, because people choose their own logins.
 
 ### Campaigns
 
