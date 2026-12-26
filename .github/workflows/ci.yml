@@ -148,6 +148,7 @@ jobs:
           docker compose run --rm web bootstrap-admin --email admin@example.test > bootstrap.txt
           grep -q 'accept#token=' bootstrap.txt
           ! docker compose run --rm web bootstrap-admin --email admin@example.test
+          docker compose run --rm web reseal-second-factor | grep -q 'No authenticator key needs an old key'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
