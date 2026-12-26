@@ -84,6 +84,8 @@ const actionWords: Record<string, string> = {
   'user.no_person': 'Login marked as having no HR record',
   'user.totp_reset': 'Authenticator reset',
   'user.totp_enrolled': 'New authenticator set up',
+  'user.recovery_codes_made': 'Recovery codes made',
+  'user.recovery_code_used': 'Signed in with a recovery code',
   'second_factor.resealed': 'Authenticator keys moved to a new key',
   'invitation.created': 'Invitation sent',
   'invitation.accepted': 'Invitation accepted',
