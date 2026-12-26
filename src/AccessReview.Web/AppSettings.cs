@@ -18,6 +18,12 @@ internal sealed class AppSettings
     public string? SecondFactorKeyPath { get; set; }
 
     /// <summary>
+    /// Keys replaced by the one above, still used to read what they sealed (#188). Once reseal-second-factor has
+    /// moved everything to the current key, they can go.
+    /// </summary>
+    public string[] OldSecondFactorKeyPaths { get; set; } = [];
+
+    /// <summary>
     /// Addresses or CIDR networks of the proxies in front of the app. Only these may say, through forwarded
     /// headers, which client and scheme a request really came from (#12). Empty when Kestrel faces clients directly.
     /// </summary>

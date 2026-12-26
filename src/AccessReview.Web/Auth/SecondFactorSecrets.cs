@@ -10,6 +10,8 @@ namespace AccessReview.Web.Auth;
 /// <remarks>
 /// Each value is bound to its user: a ciphertext or hash copied into another user's row is refused, so write access
 /// to user_tokens can't hand one user's second factor to another.
+/// New values use the current key. Values from before a key change are still read with the old keys (#188). The
+/// stored text doesn't say which key it needs, because the wrong one simply fails to open it.
 /// </remarks>
 internal sealed class SecondFactorSecrets
 {
@@ -19,27 +21,25 @@ internal sealed class SecondFactorSecrets
     private const int NonceBytes = 12;
     private const int TagBytes = 16;
 
-    private readonly byte[] _encryptionKey;
-    private readonly byte[] _hashKey;
+    private readonly Subkeys _current;
+    private readonly Subkeys[] _old;
 
-    public SecondFactorSecrets(byte[] key)
+    public SecondFactorSecrets(byte[] key, params byte[][] oldKeys)
     {
-        ArgumentNullException.ThrowIfNull(key);
-        if (key.Length != KeyBytes)
-        {
-            throw new ArgumentException($"The second-factor key must be {KeyBytes} bytes.", nameof(key));
-        }
-        // One key in the file, a separate subkey for each use.
-        _encryptionKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, KeyBytes, info: "access-review totp key"u8.ToArray());
-        _hashKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, key, KeyBytes, info: "access-review recovery code"u8.ToArray());
+        ArgumentNullException.ThrowIfNull(oldKeys);
+        _current = Subkeys.From(key);
+        _old = [.. oldKeys.Select(Subkeys.From)];
     }
 
-    /// <summary>Reads a base64 32-byte key from a file; the message says what's wrong, for startup to report.</summary>
-    public static SecondFactorSecrets Load(string? path)
+    /// <summary>Reads base64 32-byte keys from files; the message says what's wrong, for startup to report.</summary>
+    public static SecondFactorSecrets Load(string? path, params string[] oldPaths) =>
+        new(ReadKey(path), [.. oldPaths.Select(ReadKey)]);
+
+    private static byte[] ReadKey(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
-            throw new InvalidOperationException("App:SecondFactorKeyPath is not set.");
+            throw new InvalidOperationException("App:SecondFactorKeyPath is not set, or App:OldSecondFactorKeyPaths has an empty entry.");
         }
         string text;
         try
@@ -48,15 +48,15 @@ internal sealed class SecondFactorSecrets
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidOperationException("The second-factor key file (App:SecondFactorKeyPath) can't be read.", e);
+            throw new InvalidOperationException("A second-factor key file (App:SecondFactorKeyPath or App:OldSecondFactorKeyPaths) can't be read.", e);
         }
         var key = new byte[KeyBytes];
         if (!Convert.TryFromBase64String(text, key, out var written) || written != KeyBytes)
         {
             throw new InvalidOperationException(
-                $"The second-factor key file (App:SecondFactorKeyPath) must hold {KeyBytes} random bytes in base64.");
+                $"A second-factor key file (App:SecondFactorKeyPath or App:OldSecondFactorKeyPaths) must hold {KeyBytes} random bytes in base64.");
         }
-        return new SecondFactorSecrets(key);
+        return key;
     }
 
     public string ProtectAuthenticatorKey(string authenticatorKey, Guid userId)
@@ -66,14 +66,21 @@ internal sealed class SecondFactorSecrets
         var sealedValue = new byte[NonceBytes + plaintext.Length + TagBytes];
         var nonce = sealedValue.AsSpan(0, NonceBytes);
         RandomNumberGenerator.Fill(nonce);
-        using var aes = new AesGcm(_encryptionKey, TagBytes);
+        using var aes = new AesGcm(_current.Encryption, TagBytes);
         aes.Encrypt(nonce, plaintext, sealedValue.AsSpan(NonceBytes, plaintext.Length),
             sealedValue.AsSpan(NonceBytes + plaintext.Length), Bound(userId));
         return Version + Convert.ToBase64String(sealedValue);
     }
 
-    /// <summary>Null when there's nothing stored, or what's stored wasn't sealed for this user with this key.</summary>
-    public string? UnprotectAuthenticatorKey(string? stored, Guid userId)
+    /// <summary>Null when there's nothing stored, or what's stored wasn't sealed for this user with any key we have.</summary>
+    public string? UnprotectAuthenticatorKey(string? stored, Guid userId) =>
+        Open(stored, userId, _current)
+        ?? _old.Select(key => Open(stored, userId, key)).FirstOrDefault(opened => opened is not null);
+
+    /// <summary>Whether the current key alone opens this value, so it no longer needs an old one.</summary>
+    public bool IsSealedWithCurrentKey(string? stored, Guid userId) => Open(stored, userId, _current) is not null;
+
+    private static string? Open(string? stored, Guid userId, Subkeys key)
     {
         if (stored is null || !stored.StartsWith(Version, StringComparison.Ordinal))
         {
@@ -95,7 +102,7 @@ internal sealed class SecondFactorSecrets
         var plaintext = new byte[sealedValue.Length - NonceBytes - TagBytes];
         try
         {
-            using var aes = new AesGcm(_encryptionKey, TagBytes);
+            using var aes = new AesGcm(key.Encryption, TagBytes);
             aes.Decrypt(sealedValue.AsSpan(0, NonceBytes), sealedValue.AsSpan(NonceBytes, plaintext.Length),
                 sealedValue.AsSpan(NonceBytes + plaintext.Length), plaintext, Bound(userId));
         }
@@ -121,7 +128,16 @@ internal sealed class SecondFactorSecrets
 
     public static string JoinRecoveryCodeHashes(IEnumerable<string> hashes) => Version + string.Join(';', hashes);
 
-    public string HashRecoveryCode(string code, Guid userId)
+    public string HashRecoveryCode(string code, Guid userId) => Hash(code, userId, _current);
+
+    /// <summary>
+    /// What this code's stored hash may look like, under the current key and each old one. A hash can't be moved to
+    /// a new key without the code itself, so codes from before a key change need the old key until they're replaced.
+    /// </summary>
+    public IReadOnlyList<string> PossibleRecoveryCodeHashes(string code, Guid userId) =>
+        [HashRecoveryCode(code, userId), .. _old.Select(key => Hash(code, userId, key))];
+
+    private static string Hash(string code, Guid userId, Subkeys key)
     {
         ArgumentNullException.ThrowIfNull(code);
         var input = Encoding.UTF8.GetBytes(code);
@@ -129,7 +145,7 @@ internal sealed class SecondFactorSecrets
         var message = new byte[bound.Length + input.Length];
         bound.CopyTo(message, 0);
         input.CopyTo(message, bound.Length);
-        return Convert.ToBase64String(HMACSHA256.HashData(_hashKey, message));
+        return Convert.ToBase64String(HMACSHA256.HashData(key.Hash, message));
     }
 
     private static byte[] Bound(Guid userId)
@@ -139,5 +155,21 @@ internal sealed class SecondFactorSecrets
             throw new InvalidOperationException("A second-factor secret needs the user's id.");
         }
         return userId.ToByteArray();
+    }
+
+    /// <summary>One key in the file, a separate subkey for each use.</summary>
+    private sealed record Subkeys(byte[] Encryption, byte[] Hash)
+    {
+        public static Subkeys From(byte[] key)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            if (key.Length != KeyBytes)
+            {
+                throw new ArgumentException($"A second-factor key must be {KeyBytes} bytes.", nameof(key));
+            }
+            return new Subkeys(
+                HKDF.DeriveKey(HashAlgorithmName.SHA256, key, KeyBytes, info: "access-review totp key"u8.ToArray()),
+                HKDF.DeriveKey(HashAlgorithmName.SHA256, key, KeyBytes, info: "access-review recovery code"u8.ToArray()));
+        }
     }
 }

@@ -43,8 +43,8 @@ internal sealed class AppUserStore(AppDbContext context, SecondFactorSecrets sec
         ArgumentNullException.ThrowIfNull(code);
         var hashes = SecondFactorSecrets.RecoveryCodeHashes(
             await GetTokenAsync(user, TokenLoginProvider, RecoveryCodesName, cancellationToken));
-        var wanted = Encoding.ASCII.GetBytes(secrets.HashRecoveryCode(code, user.Id));
-        var index = hashes.FindIndex(h => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(h), wanted));
+        var wanted = secrets.PossibleRecoveryCodeHashes(code, user.Id).Select(Encoding.ASCII.GetBytes).ToList();
+        var index = hashes.FindIndex(h => wanted.Exists(w => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(h), w)));
         if (index < 0)
         {
             return false;
