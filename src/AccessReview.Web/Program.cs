@@ -28,7 +28,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
 builder.Services.AddAccessReviewIdentity(
     provider => provider.GetRequiredService<IConfiguration>().GetConnectionString("App"),
-    provider => provider.GetRequiredService<IOptions<AppSettings>>().Value.SecondFactorKeyPath);
+    provider => provider.GetRequiredService<IOptions<AppSettings>>().Value.SecondFactorKeyPath,
+    provider => provider.GetRequiredService<IOptions<AppSettings>>().Value.OldSecondFactorKeyPaths);
 builder.Services.AddAccessReviewAuth();
 builder.Services.AddOptions<DatabaseSettings>()
     .Configure<IConfiguration>((settings, configuration) => settings.App = configuration.GetConnectionString("App"))
@@ -42,6 +43,8 @@ builder.Services.AddOptions<AppSettings>()
         "App:TimeZone must be an IANA time zone id such as Europe/London, or unset for UTC.")
     .Validate(settings => AppSettings.IsValidSecondFactorKey(settings.SecondFactorKeyPath),
         "App:SecondFactorKeyPath must name a readable file holding 32 random bytes in base64 (scripts/dev-cert.sh writes one for local runs).")
+    .Validate(settings => settings.OldSecondFactorKeyPaths.All(AppSettings.IsValidSecondFactorKey),
+        "App:OldSecondFactorKeyPaths must list readable files, each holding 32 random bytes in base64. Leave it out when no key is being replaced.")
     .Validate(settings => ProxyHeaders.IsValid(settings.TrustedProxies),
         "App:TrustedProxies must list proxy IP addresses or CIDR networks such as 10.0.0.0/24. A /0 network would trust every client.")
     .ValidateOnStart();
@@ -64,8 +67,16 @@ if (args is ["reset-totp", ..])
 {
     return await ResetTotpCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
 }
+if (args is ["reseal-second-factor", ..])
+{
+    return await ResealSecondFactorCommand.RunAsync(app.Services, args, Console.Out, CancellationToken.None);
+}
 
 SecretFile.WarnIfShared(app.Logger, builder.Configuration["App:SecondFactorKeyPath"], "App:SecondFactorKeyPath");
+foreach (var oldKey in builder.Configuration.GetSection("App:OldSecondFactorKeyPaths").Get<string[]>() ?? [])
+{
+    SecretFile.WarnIfShared(app.Logger, oldKey, "App:OldSecondFactorKeyPaths");
+}
 SecretFile.WarnIfShared(app.Logger, builder.Configuration["Kestrel:Certificates:Default:KeyPath"], "Kestrel:Certificates:Default:KeyPath");
 
 // First, so everything after it (HSTS, the rate limits, logs) sees the real client and scheme.
