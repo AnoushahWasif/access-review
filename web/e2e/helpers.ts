@@ -12,7 +12,7 @@ export interface Authenticator {
  * Signs in through the real form. Seeding uses most of the 10-a-minute sign-in allowance, so a
  * "too many attempts" answer is waited out rather than failed.
  */
-export async function signIn(page: Page, email: string, password: string, authenticator?: Authenticator) {
+export async function signIn(page: Page, email: string, password: string, secondFactor?: Authenticator | { recoveryCode: string }) {
   for (let attempt = 1; ; attempt++) {
     await page.goto('/sign-in');
     await page.getByLabel('Email').fill(email);
@@ -30,11 +30,18 @@ export async function signIn(page: Page, email: string, password: string, authen
       continue;
     }
     if (outcome === 'totp') {
-      if (!authenticator) {
+      if (!secondFactor) {
         throw new Error(`${email} asked for a TOTP code.`);
       }
+      if ('recoveryCode' in secondFactor) {
+        await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+        await page.getByLabel('Recovery code').fill(secondFactor.recoveryCode);
+        await page.getByRole('button', { name: 'Continue' }).click();
+        await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+        return;
+      }
       // A used code is refused (#31), so this can wait up to a minute for a newer one.
-      const { code } = await nextTotp(authenticator.secret, authenticator.usedStep);
+      const { code } = await nextTotp(secondFactor.secret, secondFactor.usedStep);
       await page.getByLabel('6-digit code from your authenticator app').fill(code);
       await page.getByRole('button', { name: 'Continue' }).click();
     }

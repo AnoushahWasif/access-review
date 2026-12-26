@@ -38,6 +38,7 @@ test.describe('as an admin', () => {
     ['the audit log', () => '/audit', 'Audit log'],
     ['users with the invitation form', () => '/users', 'Invite someone'],
     ['remediations', () => '/remediations', 'Remediations'],
+    ['your account with recovery codes', () => '/account', 'Your account'],
   ];
   for (const [name, path, heading] of pages) {
     test(name, async ({ page }) => {

@@ -8,7 +8,7 @@ test.use({ storageState: storageFor('admin') });
 // An Admin, so the journey includes the hardest part: enrolling an authenticator app from the QR page.
 // Then they lose their phone: another admin resets the app, and they enrol a new one from the reset link.
 test('an admin invites an admin, who sets up their account, signs in, and enrols a new app after a reset', async ({ page }) => {
-  // Each sign-in after enrolling waits up to 30 s for a fresh code.
+  // The sign-in after the reset waits up to 30 s for a fresh code.
   test.setTimeout(180_000);
   const { password } = readState();
   const email = `invited-${String(Date.now())}@example.test`;
@@ -33,18 +33,23 @@ test('an admin invites an admin, who sets up their account, signs in, and enrols
   const secret = (await page.locator('code').innerText()).replace(/\s/g, '');
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByLabel('Password again').fill(password);
-  const enrolledAt = new Date();
-  await page.getByLabel('6-digit code from the app').fill(totp(secret, enrolledAt));
+  await page.getByLabel('6-digit code from the app').fill(totp(secret, new Date()));
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page.getByText('Your account is ready.')).toBeVisible();
+  const recoveryCodes = page.getByRole('list', { name: 'Your recovery codes' }).getByRole('listitem');
+  await expect(recoveryCodes).toHaveCount(10);
+  const firstCode = await recoveryCodes.first().innerText();
+  await expectNoSeriousA11yIssues(page);
 
   // The link is single-use.
   await page.goto(link);
   await expect(page.getByRole('alert')).toContainText(/This link can.t be used/);
 
-  // The enrolment code is used up, so this waits for the app's next one.
-  await signIn(page, email, password, { secret, usedStep: totpStep(enrolledAt) });
+  // The first sign-in is with a recovery code, as if the phone were lost already.
+  await signIn(page, email, password, { recoveryCode: firstCode });
   await expect(page.getByRole('link', { name: 'Users' })).toBeVisible();
+  await page.getByRole('link', { name: `Your account: ${email}` }).click();
+  await expect(page.getByText('You have 9 recovery codes left.')).toBeVisible();
 
   // Back to the seeded admin, who resets the new admin's app.
   await page.context().clearCookies();
