@@ -51,9 +51,9 @@ export function AppShell({ me }: { me: CurrentUser }) {
             </ul>
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-3 text-sm">
-            <span className="truncate" title={me.email}>
+            <NavLink to="/account" className="truncate underline" title={me.email} aria-label={`Your account: ${me.email}`}>
               {me.email}
-            </span>
+            </NavLink>
             <button
               type="button"
               onClick={() => void onSignOut().catch(() => undefined)}
