@@ -87,7 +87,7 @@ public sealed class RecoveryCodeTests(PostgresFixture postgres)
         var events = await ChainAsync(app.Db);
         string[] actions = ["invitation.created", "invitation.accepted", "user.recovery_codes_made", "user.recovery_code_used"];
         Assert.Equal(actions, events.Select(e => e.Action));
-        Assert.Equal("""{"left":9}""", events[^1].Data);
+        Assert.Equal("""{"left": 9}""", events[^1].Data);
         Assert.All(events, e => Assert.DoesNotContain(codes, c => e.Data.Contains(c, StringComparison.Ordinal)));
         Assert.True(AuditChain.Verify(events).Valid);
     }
@@ -204,7 +204,7 @@ public sealed class RecoveryCodeTests(PostgresFixture postgres)
             Assert.True((await users.RedeemTwoFactorRecoveryCodeAsync(u, codes[0])).Succeeded);
         });
         var audited = Assert.Single(await ChainAsync(app.Db));
-        Assert.Equal(("user.recovery_codes_made", """{"count":10}"""), (audited.Action, audited.Data));
+        Assert.Equal(("user.recovery_codes_made", """{"count": 10}"""), (audited.Action, audited.Data));
         Assert.Equal((user.Id, user.Id), (audited.ActorUserId!.Value, audited.TargetId!.Value));
     }
 
