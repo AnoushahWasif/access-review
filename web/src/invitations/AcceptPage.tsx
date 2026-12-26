@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
+import { RecoveryCodeList } from '../account/RecoveryCodeList';
 import { ApiError } from '../api/client';
 import { problemText } from '../api/problem';
 import { QrCode } from './QrCode';
@@ -71,13 +72,18 @@ function AcceptFlow({ token, visit }: { token: string; visit: number }) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<{ recoveryCodes: string[] } | null>(null);
 
-  if (done) {
+  if (done !== null) {
     const reset = preview.data?.reset === true;
     return (
       <div role="status">
         <p>{reset ? 'Your new authenticator app is set up.' : 'Your account is ready.'}</p>
+        {done.recoveryCodes.length > 0 && (
+          <div className="mt-4">
+            <RecoveryCodeList codes={done.recoveryCodes} />
+          </div>
+        )}
         <Link to="/sign-in" className="mt-4 inline-block font-medium text-blue-800 underline">
           {reset ? 'Sign in with your new code' : 'Sign in'}
         </Link>
@@ -100,7 +106,7 @@ function AcceptFlow({ token, visit }: { token: string; visit: number }) {
       preview={preview.data}
       onNewCode={() => void preview.refetch()}
       refreshing={preview.isFetching}
-      onDone={() => setDone(true)}
+      onDone={(recoveryCodes) => setDone({ recoveryCodes })}
     />
   );
 }
@@ -110,7 +116,7 @@ interface FormProps {
   preview: InvitationPreview;
   onNewCode: () => void;
   refreshing: boolean;
-  onDone: () => void;
+  onDone: (recoveryCodes: string[]) => void;
 }
 
 function AcceptForm({ token, preview, onNewCode, refreshing, onDone }: FormProps) {
@@ -126,7 +132,7 @@ function AcceptForm({ token, preview, onNewCode, refreshing, onDone }: FormProps
 
   const accept = useMutation({
     mutationFn: acceptInvitation,
-    onSuccess: onDone,
+    onSuccess: (accepted) => onDone(accepted.recoveryCodes ?? []),
     onError: (error) => {
       if (error instanceof ApiError && error.status === 404) {
         setUnusable(problemText(error));
