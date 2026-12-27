@@ -35,7 +35,7 @@ jobs:
           path: TestResults
           if-no-files-found: ignore
 
-  # The React app (decision 13). Node 22 matches the development laptop; Vite 6 rather than 7 for that reason.
+  # The React app (decision 13). Node 22 matches the development laptop.
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 10

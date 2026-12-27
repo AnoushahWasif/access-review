@@ -66,7 +66,7 @@ The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 21 recorded 
 
 ## Quick start
 
-Needs Docker, Node 22, and `openssl` (Git Bash has it on Windows).
+Needs Docker, Node 22.22.2 or a later 22.x, and `openssl` (Git Bash has it on Windows).
 
 ```bash
 scripts/dev-cert.sh                  # a localhost certificate in .certs/ (gitignored)
