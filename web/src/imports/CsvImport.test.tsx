@@ -51,6 +51,22 @@ test('an applied import shows its counts and reloads the list', async () => {
   await waitFor(() => expect(api.calls.filter((c) => c.path.startsWith('/people?'))).toHaveLength(2));
 });
 
+test('after an applied import the file box is empty, and a second import works and reloads again', async () => {
+  const api = peopleApi([outcome({ counts: { added: 3 } }), outcome({ counts: { added: 5 } })]);
+  const { user } = renderApp('/people');
+
+  await upload(user, csv());
+  await screen.findByText('Imported. added 3.');
+  expect(screen.getByLabelText<HTMLInputElement>('CSV file, up to 5 MB').files).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Upload' }));
+  expect(await screen.findByText('Choose a CSV file first.')).toBeInTheDocument();
+  expect(uploadsIn(api.calls)).toHaveLength(1);
+
+  await upload(user, csv('people-2.csv'));
+  await screen.findByText('Imported. added 5.');
+  await waitFor(() => expect(api.calls.filter((c) => c.path.startsWith('/people?'))).toHaveLength(3));
+});
+
 test('a rejected file lists every problem by row and column, and says when there are more', async () => {
   peopleApi([
     outcome({
@@ -93,7 +109,7 @@ test('a file that would remove a lot waits for “Import anyway”, which sends 
   expect((second?.get('file') as File).name).toBe('people.csv');
 });
 
-test('cancelling the confirmation sends nothing more', async () => {
+test('cancelling the confirmation sends nothing more and empties the file box', async () => {
   const api = peopleApi([outcome({ status: 'needs_confirm', message: 'This file would mark 40 of 120 people as left.' })]);
   const { user } = renderApp('/people');
 
@@ -101,6 +117,7 @@ test('cancelling the confirmation sends nothing more', async () => {
   await user.click(await screen.findByRole('button', { name: 'Cancel' }));
 
   expect(screen.queryByRole('button', { name: 'Import anyway' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText<HTMLInputElement>('CSV file, up to 5 MB').files).toHaveLength(0);
   expect(uploadsIn(api.calls)).toHaveLength(1);
 });
 

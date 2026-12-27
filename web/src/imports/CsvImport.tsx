@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { problemText } from '../api/problem';
 import { countsText } from '../format';
@@ -61,16 +61,21 @@ export function CsvImport({ path, title, hint, onApplied }: Props) {
   const outcome = job.data?.status === 'succeeded' ? (job.data.outcome as ImportOutcome | null) : null;
   const applied = outcome?.status === 'applied';
 
+  const [appliedJob, setAppliedJob] = useState<string | null>(null);
+  if (applied && jobId !== appliedJob) {
+    setAppliedJob(jobId);
+    setFile(null);
+    setInputKey((k) => k + 1);
+  }
+
   // Once per job: the parent's callback may be a new function on every render.
-  const [handledJob, setHandledJob] = useState<string | null>(null);
+  const announcedJob = useRef<string | null>(null);
   useEffect(() => {
-    if (applied && jobId !== handledJob) {
-      setHandledJob(jobId);
-      setFile(null);
-      setInputKey((k) => k + 1);
+    if (applied && jobId !== announcedJob.current) {
+      announcedJob.current = jobId;
       onApplied();
     }
-  }, [applied, jobId, handledJob, onApplied]);
+  }, [applied, jobId, onApplied]);
 
   async function send(confirm: boolean) {
     setProblem(null);
