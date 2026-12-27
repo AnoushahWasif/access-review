@@ -76,6 +76,7 @@ updates:
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
       # Planned moves, not bumps: each needs code or tooling changes first.
+      # ESLint 10 waits for eslint-plugin-react, and TypeScript 7 for typescript-eslint (#129).
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
       - dependency-name: "eslint"
