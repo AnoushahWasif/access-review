@@ -85,7 +85,8 @@ export function ReviewsPage() {
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [focusIndex, setFocusIndex] = useState(0);
-  const [refocus, setRefocus] = useState(false);
+  const [refocusRequests, setRefocusRequests] = useState(0);
+  const refocusesDone = useRef(0);
   const cards = useRef(new Map<string, HTMLElement>());
 
   const groups = useMemo(() => groupByPerson(data?.items ?? []), [data]);
@@ -96,22 +97,20 @@ export function ReviewsPage() {
 
   // Items leave the list as they're decided; keep the focus on the one that took its place.
   const safeIndex = Math.min(focusIndex, Math.max(flat.length - 1, 0));
-  useEffect(() => {
-    if (safeIndex !== focusIndex) {
-      setFocusIndex(safeIndex);
-    }
-  }, [safeIndex, focusIndex]);
+  if (safeIndex !== focusIndex) {
+    setFocusIndex(safeIndex);
+  }
 
   // After a decision the list reloads and the decided item may be gone: focus whatever is in its place.
   useEffect(() => {
-    if (refocus && !isPending) {
-      setRefocus(false);
+    if (refocusRequests !== refocusesDone.current && !isPending) {
+      refocusesDone.current = refocusRequests;
       const item = flat[safeIndex];
       if (item) {
         cards.current.get(item.id)?.focus();
       }
     }
-  }, [refocus, isPending, flat, safeIndex]);
+  }, [refocusRequests, isPending, flat, safeIndex]);
 
   function refresh() {
     return queryClient.invalidateQueries({ queryKey: ['reviews'] });
@@ -162,7 +161,7 @@ export function ReviewsPage() {
       });
       // Decided, changed elsewhere or moved away: either way the list and its ETags are stale.
       await refresh();
-      setRefocus(true);
+      setRefocusRequests((n) => n + 1);
     }
   }
 
