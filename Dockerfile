@@ -2,7 +2,7 @@
 # Two images from one file: `--target web` (API and the React app) and `--target worker`.
 # Base images are pinned by digest, so a re-pushed tag can't change what gets built.
 
-FROM node:22.24.0-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS spa
+FROM node:22.24.0-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS spa
 WORKDIR /repo/web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci --no-audit --no-fund
