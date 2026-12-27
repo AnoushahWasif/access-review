@@ -11,6 +11,9 @@
 - The key that seals authenticator keys can be replaced without anyone enrolling again. List the old key in `App:OldSecondFactorKeyPaths`, run `reseal-second-factor`, then remove it (#188).
 - Setting up an authenticator app now ends with 10 recovery codes, shown once. The new account page (your email in the header) says how many are left and makes new ones, after a code from the app. Making and using them is in the audit log, without the codes. Until now sign-in accepted recovery codes, but the app never gave anyone any (#222).
 
+### Changed
+- The web app is built with Vite 8, which needs Node 22.22.2 or later. The oldest browsers it is built for are now Chrome and Edge 111, Firefox 114 and Safari 16.4 (#129).
+
 ### Fixed
 - A recovery code no longer signs in someone who was disabled or locked out after entering their password (#222).
 - Closing a campaign with an open item about its own reviewer's access is now refused with a list of those items, not a server error (#91).
