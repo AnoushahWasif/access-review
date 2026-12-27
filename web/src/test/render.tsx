@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react';
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router';
 import { setCsrfToken } from '../api/client';
@@ -12,7 +12,8 @@ let navigate: NavigateFunction | null = null;
 function LocationProbe() {
   const location = useLocation();
   const navigateHere = useNavigate();
-  useEffect(() => {
+  // With the page update, not after it: a test that sees the new page must see its address.
+  useLayoutEffect(() => {
     navigate = navigateHere;
     currentLocation = location.pathname + location.search + location.hash;
   }, [navigateHere, location]);
