@@ -24,7 +24,7 @@ public sealed class SmtpMailSenderTests
         var message = Assert.Single(server.Messages);
         Assert.Contains("lead@example.test", message, StringComparison.Ordinal);
         Assert.Contains("Subject: Your access review is due soon", message, StringComparison.Ordinal);
-        Assert.Contains("<0197a4c00000700080000000000000001@example.test>", message, StringComparison.Ordinal);
+        Assert.Contains($"<{Mail.Id:N}@example.test>", message, StringComparison.Ordinal);
         Assert.Contains("Auto-Submitted: auto-generated", message, StringComparison.Ordinal);
         Assert.Contains("https://reviews.example.test/reviews", message, StringComparison.Ordinal);
     }
