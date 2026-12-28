@@ -7,6 +7,7 @@ using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
 using AccessReview.Core.Remediations;
+using AccessReview.Core.Reminders;
 using AccessReview.Core.Systems;
 using AccessReview.Web.Auth;
 using Microsoft.AspNetCore.Identity;
@@ -139,6 +140,12 @@ internal static class CampaignEndpoints
         var known = (await db.Users
             .Where(u => reviewerIds.Contains(u.Id) && (u.NoPerson || db.People.Any(p => p.UserId == u.Id)))
             .Select(u => u.Id).ToListAsync(cancellationToken)).ToHashSet();
+        var reminders = (await (
+            from r in db.Reminders
+            join j in db.Jobs on r.JobId equals (Guid?)j.Id
+            where r.CampaignId == id && (r.SentAt != null || j.LastError != null)
+            select new { r.UserId, r.Kind, r.SentAt })
+            .ToListAsync(cancellationToken)).ToLookup(r => r.UserId);
         var bySystem = await db.CampaignItems.AsNoTracking().Where(i => i.CampaignId == id)
             .GroupBy(i => i.SystemName)
             .Select(g => new { Name = g.Key, Items = g.Count(), Decided = g.Count(i => i.Decision != null) })
@@ -151,7 +158,11 @@ internal static class CampaignEndpoints
             byReviewer.OrderBy(r => r.Key.Email, StringComparer.Ordinal)
                 .Select(r => new ReviewerProgress(
                     r.Key.Id, r.Key.Email, r.Key.Disabled, r.Decided, r.Items - r.Decided, overdue ? r.Items - r.Decided : 0,
-                    known.Contains(r.Key.Id)))
+                    known.Contains(r.Key.Id),
+                    reminders[r.Key.Id].Where(m => m.SentAt is not null).OrderByDescending(m => m.SentAt)
+                        .Select(m => new ReminderSent(m.Kind, m.SentAt!.Value)).FirstOrDefault(),
+                    // An unsent one stops mattering when the campaign closes or the reviewer finishes.
+                    campaign.Status == Campaign.Active && r.Items > r.Decided && reminders[r.Key.Id].Any(m => m.SentAt is null)))
                 .ToList(),
             bySystem.OrderBy(s => s.Name, StringComparer.Ordinal)
                 .Select(s => new SystemProgress(s.Name, s.Decided, s.Items - s.Decided))
@@ -509,8 +520,13 @@ internal sealed record CampaignSummary(
     DateTimeOffset CreatedAt, DateTimeOffset? ActivatedAt, DateTimeOffset? ClosedAt, int Items, int Decided);
 
 /// <param name="PersonKnown">False if nobody has said who this login is, so their own access can't be told apart (#91).</param>
+/// <param name="ReminderFailing">True while a reminder they should have had can't be sent (#6).</param>
 internal sealed record ReviewerProgress(
-    Guid UserId, string? Email, bool Disabled, int Decided, int Open, int Overdue, bool PersonKnown);
+    Guid UserId, string? Email, bool Disabled, int Decided, int Open, int Overdue, bool PersonKnown,
+    ReminderSent? LastReminder, bool ReminderFailing);
+
+/// <param name="Kind">One of <see cref="Reminder"/>'s kinds.</param>
+internal sealed record ReminderSent(string Kind, DateTimeOffset SentAt);
 
 internal sealed record SystemProgress(string Name, int Decided, int Open);
 

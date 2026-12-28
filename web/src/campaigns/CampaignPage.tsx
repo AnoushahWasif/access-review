@@ -332,6 +332,8 @@ function MoveOpenItems({ campaignId, reviewer, onMoved }: { campaignId: string; 
   );
 }
 
+const reminderAbout = { started: 'the review starting', due_soon: 'the due date coming up', overdue: 'being overdue' };
+
 function Progress({ detail, canMove }: { detail: CampaignDetail; canMove: boolean }) {
   // Kept here: a reviewer with nothing left drops off the list.
   const [movedNote, setMovedNote] = useState<string | null>(null);
@@ -360,6 +362,12 @@ function Progress({ detail, canMove }: { detail: CampaignDetail; canMove: boolea
                 {r.decided} decided, {r.open} open
                 {r.overdue > 0 && <span className="font-medium text-amber-900">, {r.overdue} overdue</span>}
               </p>
+              {r.lastReminder && (
+                <p className="text-sm text-slate-700">
+                  Last emailed {formatTime(r.lastReminder.sentAt)} about {reminderAbout[r.lastReminder.kind]}
+                </p>
+              )}
+              {r.reminderFailing && <p className="text-sm font-medium text-amber-900">A reminder email couldn’t be sent. The worker’s log says why.</p>}
               {canMove && r.open > 0 && <MoveOpenItems campaignId={detail.campaign.id} reviewer={r} onMoved={setMovedNote} />}
             </li>
           ))}

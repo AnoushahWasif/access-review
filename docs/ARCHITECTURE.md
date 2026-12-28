@@ -309,7 +309,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `PUT /accounts/{id}/person` | Admin | `{ employeeId }` or `{ personId }` links by hand, `{ personId: null }` says it's nobody's, `{ automatic: true }` goes back to email matching |
 | `GET /jobs/{id}` | Admin | Status and error for the job pages |
 | `POST /campaigns` | Admin | Name, system ids, due date → 202 + campaign id. Draft until the snapshot job finishes |
-| `GET /campaigns` · `GET /campaigns/{id}` | Admin, Auditor | Progress per reviewer and per system |
+| `GET /campaigns` · `GET /campaigns/{id}` | Admin, Auditor | Progress per reviewer and per system. Each reviewer has `lastReminder` (kind and time, or null) and `reminderFailing` |
 | `GET /campaigns/{id}/items` | Admin, Auditor | Paged, with filters |
 | `POST /campaigns/{id}/reassign` | Admin | `{ fromUserId, reviewerUserId, reason }` moves all of one reviewer's open items → how many moved. Decided items stay. One audit event per item. 409, with nothing moved, if any item is the new reviewer's own access |
 | `PUT /campaigns/{id}/items/{itemId}/reviewer` | Admin | Reason required. Self-review check |

@@ -23,6 +23,9 @@ export interface ReviewerProgress {
   overdue: number;
   /** False if nobody has said who this login is, so their own access can’t be told apart. */
   personKnown: boolean;
+  /** The last reminder email they were sent, if any. */
+  lastReminder: { kind: 'started' | 'due_soon' | 'overdue'; sentAt: string } | null;
+  reminderFailing: boolean;
 }
 
 export interface CampaignDetail {
