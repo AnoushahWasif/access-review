@@ -72,6 +72,7 @@ A feature is done when its checks pass in CI. Story ids are from [REQUIREMENTS.m
 | SR7 | A disabled user's existing session gets 401 within the 1-minute stamp check (test sets the interval to zero) |
 | SR15 | Planted secret values (password, invite token, GitHub key) never appear in captured logs or responses |
 | SR16 | The manifest permission test passes |
+| C4, SR20 | Over a simulated month each reminder goes out once, on its day. No email holds a login, name, system or campaign name. A mail server without STARTTLS gets nothing |
 | UI | Reviewer journey in Playwright: sign in, see only own items, keep with reason, revoke, bulk keep refused for flagged items. Zero serious or critical axe violations on every page. Usable at 375 px wide, keyboard only |
 
 ## Performance checks

@@ -89,7 +89,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 
 **C3. Reassign.** As an Admin, I move items to another reviewer (a manager left mid-campaign). The rule against reviewing your own access is checked again. I can move one item, or everything a reviewer hasn't decided at once.
 
-**C4. Track progress.** As an Admin, I see progress per reviewer (decided, open, overdue) and per system. Reminders are on-screen only in v1, with no email.
+**C4. Track progress.** As an Admin, I see progress per reviewer (decided, open, overdue) and per system. If a mail server is set up, reviewers with open items get an email when the campaign starts, 3 days before it's due, and when it's overdue. Each goes out once and holds only a due date and a link.
 
 **C5. Close a campaign.** As an Admin, I close the campaign once all items are decided, or earlier with a written reason. In that case the open items are recorded as "not reviewed", never as kept.
 - After closing, decisions, reviewers and items can't change. The database rejects updates to items of a closed campaign. That isn't only a UI rule.
@@ -172,7 +172,7 @@ People who will try to get around the process, not just attackers from outside:
 
 - Removing access automatically (decision 4 in `ARCHITECTURE.md`).
 - SSO / OIDC sign-in. Planned next. Local accounts with TOTP come first.
-- Email notifications. On-screen only.
+- Email about anything other than open reviews: invitation links, removals and failed syncs stay on screen.
 - More than one organisation per install. Each company runs its own copy (decision 1 in `ARCHITECTURE.md`).
 - Connectors other than GitHub and CSV.
 - A mobile app. The web UI must work on a phone-width screen.
