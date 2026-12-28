@@ -34,12 +34,14 @@ flowchart LR
     GHD -- TB3: API responses --> K
     W & K -- TB4: app DB role --> DB
     K -- reads --> KEY
+    K -- TB5: SMTP, STARTTLS --> ML[Mail server and inboxes]
 ```
 
 - **TB1, browser → web.** Every request is untrusted, including from signed-in users. Reviewers are insiders with a reason to keep their own access.
 - **TB2, uploads.** CSV content is written by whoever made the export, and may include a hostile account name.
 - **TB3, GitHub data.** Display names, team names and logins are chosen by GitHub users, so they're attacker-controlled text that ends up on screen and in exports.
 - **TB4, app → database.** The app role is assumed to be compromisable (through SQL injection or a stolen connection string), so the database enforces what it can on its own.
+- **TB5, worker → mail.** Only when mail is set up. Emails leave the app's control: they're forwarded, archived, and read by whoever has the inbox.
 
 ## STRIDE
 
@@ -61,6 +63,7 @@ flowchart LR
 | I3 | Hostile names turned into scripts in the UI (stored XSS) | TB2, TB3 | React escaping, no raw HTML rendering anywhere (ESLint rule), CSP `script-src 'self'` with no inline scripts | SR9 |
 | I4 | Formula injection: a CSV cell becomes a formula in the auditor's spreadsheet | TB2, TB3 → export | Neutralise cells starting with `= + - @ \t \r` | SR14 |
 | I5 | The GitHub key leaking | Worker | Read from a file, never logged, never in the database, never sent to the browser. The image doesn't contain it | SR15, SR16 |
+| I6 | Reminder emails telling an outsider who has access to what | TB5 | They hold a due date and a link that needs sign-in: no names, systems, counts or campaign name. STARTTLS is required, and the worker refuses to send a password without it | SR20 |
 | D1 | Huge or deeply broken uploads | TB2 | 5 MB request limit before parsing, 50,000 rows, 256 characters per field, streaming parse, import in the worker not the request | SR8 |
 | D2 | Hitting GitHub rate limits takes syncs down | TB3 | Respect `Retry-After` and reset headers, cap pages per sync, back off between retries, fail the run cleanly | SR13 |
 | D3 | Flooding job creation (sync spam) | TB1 | One running sync per system (409), Admin-only, rate limit on job-creating endpoints | SR8 |
@@ -95,6 +98,7 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 | SR17 | Containers run as non-root with a read-only filesystem, base images pinned by digest. CI runs Gitleaks, Semgrep, Trivy, and dependency audits (`dotnet list package --vulnerable`, `npm audit` for the web app) |
 | SR18 | TOTP keys are sealed (AES-GCM) and recovery codes kept as HMACs, both bound to the user, with a key read from a file outside the database (#29). A user with TOTP on always gets the TOTP step, even if their key can't be read. The key can be replaced without re-enrolling (#188). Recovery codes are shown once, work once, and need a current authenticator code to replace. Making and using them is audited without the codes (#222) |
 | SR19 | TOTP reset (#184): Admin only, never on yourself, audited, ends the user's sessions and deletes their key and recovery codes. The reset link is single use, valid 24 hours, hashed at rest, replaces any earlier one, and also needs the account's password, with wrong ones counting towards lockout. `reset-totp` on the server does the same when no Admin can sign in |
+| SR20 | Reminder emails hold no review details. Mail is sent only to a server that offers STARTTLS, unless plaintext is allowed for a local mail catcher, and never plaintext with a password. The password is read from a file (#6) |
 
 ## Known limits
 
@@ -103,4 +107,5 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 - **The database owner can rewrite the audit chain consistently.** The head hash in past exports would expose it, but only if someone compares. Anchoring the head hash in S3 Object Lock is the planned fix.
 - **Read-only means slower removal.** A leaver's access stays until a human removes it. The app shows it as overdue, but can't fix it.
 - **The data is only as good as the exports.** If the HR export says someone is active when they've left, the leaver hint won't fire.
+- **A fake reminder looks like a real one.** Anyone can send an email that says "you have access to review" with their own link. The app can't stop that: SPF, DKIM and DMARC on the sending domain help, and so does reaching the app from a bookmark.
 - **No SSO in v1.** Local passwords with TOTP. SSO would hand sign-in security to the company's identity provider, which is better.

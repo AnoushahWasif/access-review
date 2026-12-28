@@ -19,6 +19,8 @@ flowchart LR
     CSV --> APP
     RV -.->|removes access by hand| SYS[Real systems]
     APP -->|next sync checks the removal| GH
+    APP -.->|reminders, if set up| ML[Mail server]
+    ML -.-> RV
 ```
 
 The app reads access data. It never changes anything in GitHub or any other system (decision 4).
@@ -37,13 +39,14 @@ flowchart LR
     W -->|app role| DB[(PostgreSQL)]
     K -->|app role| DB
     K -->|installation token| GH[GitHub REST API]
+    K -.->|SMTP with STARTTLS| ML[Mail server]
     M[migrate command] -->|migrator role, at deploy only| DB
 ```
 
 | Component | What it does | Built with |
 |-----------|--------------|------------|
 | `AccessReview.Web` | HTTP API under `/api/v1`, sign-in, authorization, serves the built SPA. Writes jobs for anything slow | ASP.NET Core minimal APIs, ASP.NET Core Identity |
-| `AccessReview.Worker` | Claims jobs from the `jobs` table and runs them: GitHub sync, CSV import, campaign snapshot, remediation verification | .NET worker service |
+| `AccessReview.Worker` | Claims jobs from the `jobs` table and runs them: GitHub sync, CSV import, campaign snapshot, remediation verification, reminder emails. Once a minute it plans the reminders that are missing (decision 22) | .NET worker service |
 | `AccessReview.Core` | Domain rules, EF Core `DbContext`, connectors, import parsing, risk hints, audit log. Shared by both hosts | EF Core 10 + Npgsql, its own small RFC 4180 CSV reader |
 | `web/` | The UI: reviewer queue, admin screens, auditor views | React + TypeScript, Vite, React Router, TanStack Query, Tailwind CSS. No component library: plain elements with ARIA where needed |
 | PostgreSQL | All state, including the job queue and audit log | PostgreSQL 18 |
@@ -230,6 +233,16 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Choice: an accepted finding goes in `.trivyignore` with the reason and an `exp:` date, usually two weeks. After that date it fails the build again. Dependabot watches the base image digests, so the publisher's rebuild arrives as a pull request.
 - Check: the CI log says "Some vulnerabilities have been ignored" for each image, and every other count is zero.
 
+**22. Reminders are worked out from the campaigns, not triggered by events ([#6](https://github.com/AnoushahWasif/access-review/issues/6)).**
+- Problem: reviewers need a nudge when a campaign starts, 3 days before it's due and when it's overdue. Reviewers change mid-campaign, and mail servers go down.
+- Options: queue three delayed jobs per reviewer at activation, which every reassignment, close and disabled user would then have to undo; or compare who should have been told with who has been.
+- Choice: once a minute the worker works out the one message each active campaign calls for now, and adds a `reminders` row for every reviewer with open items who doesn't have it. The unique key (campaign, user, kind) makes each go out once. An ordinary job sends it, after checking again that it's still needed.
+- A campaign that's already late when mail is first set up sends only "overdue", not all three. Date-based ones go out from 8 in the morning where the organisation is.
+- If a job gives up after its five attempts, the reminder gets a new job an hour later, for up to a day.
+- Mail goes through .NET's own SMTP client, so there's no new package.
+- Cost: no port 465 (TLS from the first byte), only STARTTLS. If the worker dies right after sending, that email goes out twice, with the same Message-ID. A reviewer who finishes and is then given more items in the same stage isn't told again until the next one.
+- Check: tests run a month of a campaign day by day, take the mail server down, and plan from eight workers at once. CI's Compose stack sends a real email to Mailpit.
+
 ## Database schema
 
 ```mermaid
@@ -245,6 +258,8 @@ erDiagram
     campaigns ||--o{ campaign_items : contains
     campaign_items ||--o| remediations : "revoke creates"
     users ||--o{ campaign_items : reviews
+    campaigns ||--o{ reminders : "sends"
+    users ||--o{ reminders : gets
 ```
 
 | Table | Key columns | Constraints that matter |
@@ -261,6 +276,7 @@ erDiagram
 | `campaign_items` | id, campaign_id, grant_id, the copied fields, hints (text[]), hint_details (jsonb), reviewer_user_id, decision (`keep`, `revoke`, `not_reviewed`), reason, decided_at, decided_by | xmin used as the concurrency token. Trigger: no change once the campaign is closed. Check: keep on a flagged item needs a reason |
 | `remediations` | id, campaign_item_id, grant_id, status (`open`, `marked_done`, `verified`), owner_user_id, due_on, marked_done_at, verified_at, verified_by_sync_id, times_reopened | One per item |
 | `audit_events` | seq (bigint identity), id, at, actor_user_id, action, target_type, target_id, data (jsonb), prev_hash, hash | App role: INSERT and SELECT only |
+| `reminders` | id, campaign_id, user_id, kind (`started`, `due_soon`, `overdue`), created_at, job_id, sent_at | Unique (campaign_id, user_id, kind). No address: it's read from `users` when sending |
 | `jobs` | id, kind, payload (jsonb), status, attempts, run_after, locked_until, locked_by, last_error | Partial index on runnable jobs |
 
 All timestamps are `timestamptz` in UTC. All text from imports is length-capped on the way in.
@@ -333,8 +349,9 @@ ETag: "a1b2c4"
 - Settings come from `appsettings.json`, overridden by environment variables. `.env.example` lists every name with fake values.
 - Secrets in development: `dotnet user-secrets` (kept outside the repo). In containers: environment variables or mounted files.
 - The GitHub App private key is read from a file path (`GitHub__PrivateKeyPath`), never logged, never sent to the browser.
+- The mail password is read from a file too (`Mail__PasswordPath`). With no `Mail__Host`, the worker sends no email.
 - Two connection strings: `ConnectionStrings__App` (web, worker) and `ConnectionStrings__Migrator` (migrate only).
-- Settings are validated at startup, and the app refuses to start with any of: a missing connection string, a non-HTTPS public URL outside development, or a GitHub key file that's readable but not a valid RSA key.
+- Settings are validated at startup, and the app refuses to start with any of: a missing connection string, a non-HTTPS public URL outside development, a GitHub key file that's readable but not a valid RSA key, or half-finished mail settings.
 
 ## Logs and health
 
@@ -345,7 +362,7 @@ ETag: "a1b2c4"
 
 ## Deployment
 
-- **`docker compose up`** runs postgres, migrate, web and worker (`compose.yaml`).
+- **`docker compose up`** runs postgres, migrate, web, worker and Mailpit, which catches the stack's email (`compose.yaml`).
   - migrate is the web image run with `migrate` and only the migrator's connection string. web and worker start only after it exits 0.
   - Postgres creates the two roles from `.env` on first start (`deploy/postgres/init-roles.sh`) and isn't published to the host.
   - The app is on `https://localhost:8443` (decision 19).

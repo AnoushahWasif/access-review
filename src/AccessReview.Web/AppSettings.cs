@@ -43,11 +43,5 @@ internal sealed class AppSettings
     }
 
     public Uri Link(string pathAndFragment) =>
-        new($"{PublicUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/')}/{pathAndFragment}");
-
-    public static bool IsValidPublicUrl(Uri? url, bool isDevelopment) =>
-        url is { IsAbsoluteUri: true }
-        && (url.Scheme == Uri.UriSchemeHttps || (isDevelopment && url.Scheme == Uri.UriSchemeHttp))
-        && string.IsNullOrEmpty(url.Query)
-        && string.IsNullOrEmpty(url.Fragment);
+        Core.PublicUrl.Link(PublicUrl!, pathAndFragment);
 }

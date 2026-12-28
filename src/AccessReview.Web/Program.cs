@@ -37,7 +37,7 @@ builder.Services.AddOptions<DatabaseSettings>()
     .ValidateOnStart();
 builder.Services.AddOptions<AppSettings>()
     .BindConfiguration("App")
-    .Validate(settings => AppSettings.IsValidPublicUrl(settings.PublicUrl, builder.Environment.IsDevelopment()),
+    .Validate(settings => PublicUrl.IsValid(settings.PublicUrl, builder.Environment.IsDevelopment()),
         "App:PublicUrl must be an absolute https URL with no query or fragment.")
     .Validate(settings => OrgCalendar.FindZone(settings.TimeZone) is not null,
         "App:TimeZone must be an IANA time zone id such as Europe/London, or unset for UTC.")
