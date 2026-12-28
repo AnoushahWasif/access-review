@@ -34,6 +34,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         ["audit_events"] = "INSERT,SELECT",
         ["jobs"] = "INSERT,SELECT,UPDATE",
         ["uploads"] = "INSERT,SELECT,UPDATE",
+        ["reminders"] = "DELETE,INSERT,SELECT,UPDATE",
     };
 
     [Fact]
