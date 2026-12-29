@@ -4,6 +4,7 @@ using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
 using AccessReview.Web;
 using AccessReview.Web.Accounts;
+using AccessReview.Web.Approvals;
 using AccessReview.Web.Audit;
 using AccessReview.Web.Auth;
 using AccessReview.Web.Campaigns;
@@ -56,6 +57,8 @@ builder.Services.AddScoped<TotpResetService>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<JobQueue>();
 builder.Services.AddScoped<CampaignActions>();
+builder.Services.AddScoped<ApprovalGate>();
+builder.Services.AddScoped<UserActions>();
 builder.Services.AddSpaHosting();
 
 var app = builder.Build();
@@ -110,6 +113,7 @@ app.MapCampaignEndpoints();
 app.MapReviewEndpoints();
 app.MapRemediationEndpoints();
 app.MapEvidenceEndpoints();
+app.MapApprovalEndpoints();
 app.MapSpaFallback();
 
 await app.RunAsync();

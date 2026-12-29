@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Approvals;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Web.Auth;
@@ -25,7 +26,7 @@ internal static class InvitationEndpoints
     }
 
     private static async Task<IResult> InviteAsync(
-        InviteRequest request, ClaimsPrincipal principal, InvitationService invitations, UserManager<AppUser> users,
+        InviteRequest request, ClaimsPrincipal principal, UserActions actions, UserManager<AppUser> users,
         AppDbContext db, CancellationToken cancellationToken)
     {
         var email = request.Email?.Trim() ?? "";
@@ -37,17 +38,9 @@ internal static class InvitationEndpoints
                 ["email"] = ["Give an email address and a role: admin, auditor or member."],
             });
         }
-        if (await users.FindByEmailAsync(email) is not null)
-        {
-            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "That email already has an account");
-        }
-
         var createdBy = Guid.Parse(users.GetUserId(principal)!);
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var issued = await invitations.IssueAsync(email, request.Role!, createdBy, InvitationService.InvitationLifetime, cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        // Shown once: only the token's hash is kept.
-        return Results.Created((string?)null, new InvitationLink(issued.Link, issued.ExpiresAt));
+        return await db.CommitIfDoneAsync(
+            () => actions.InviteAsync(email, request.Role!, new Actor(createdBy), cancellationToken), cancellationToken);
     }
 
     private static async Task<IResult> ListAsync(InvitationService invitations, CancellationToken cancellationToken) =>

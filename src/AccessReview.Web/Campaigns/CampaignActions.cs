@@ -1,9 +1,11 @@
 using AccessReview.Core;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Approvals;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
 using AccessReview.Core.Remediations;
+using AccessReview.Web.Approvals;
 using Microsoft.EntityFrameworkCore;
 
 namespace AccessReview.Web.Campaigns;
@@ -12,7 +14,7 @@ namespace AccessReview.Web.Campaigns;
 /// The campaign changes an Admin can make while people review. Each runs inside the caller's transaction,
 /// which commits only if the result is a success.
 /// </summary>
-internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalendar calendar)
+internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalendar calendar, ApprovalGate approvals)
 {
     /// <summary>A revoke's remediation is due this many days after close (C5).</summary>
     public const int RemediationDays = 14;
@@ -22,7 +24,7 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
     /// remediation for the system owner. Everything happens before the status flips, because the
     /// closed-campaign trigger refuses any item change after it (decision 8).
     /// </summary>
-    public async Task<IResult> CloseAsync(Guid id, string? reason, Guid admin, CancellationToken cancellationToken)
+    public async Task<IResult> CloseAsync(Guid id, string? reason, Actor admin, CancellationToken cancellationToken)
     {
         // FOR UPDATE waits for decisions holding FOR SHARE, and makes a second close wait and then see "closed".
         var campaign = (await db.Campaigns.FromSql($"SELECT * FROM campaigns WHERE id = {id} FOR UPDATE")
@@ -59,6 +61,13 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
                 extensions: new Dictionary<string, object?> { ["items"] = own });
         }
 
+        // A finished review has nothing to hide; closing over open items ends it before anyone looked at them.
+        if (open > 0 && await approvals.HoldAsync(
+            admin, Approval.CampaignClose, id, id, new ApprovalDetails(Items: open), reason, cancellationToken) is { } held)
+        {
+            return held;
+        }
+
         var now = calendar.Now;
         await db.CampaignItems.Where(i => i.CampaignId == id && i.Decision == null)
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.Decision, CampaignItem.NotReviewed).SetProperty(i => i.DecidedAt, (DateTimeOffset?)now),
@@ -81,12 +90,12 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
             DueOn = dueOn,
         }));
         await db.SaveChangesAsync(cancellationToken);
-        await audit.WriteAsync(admin, "campaign.closed", "campaign", id,
-            new { notReviewed = open, remediations = revokes.Count, reason }, cancellationToken);
+        await audit.WriteAsync(admin.Id, "campaign.closed", "campaign", id,
+            admin.AuditData(new { notReviewed = open, remediations = revokes.Count, reason }), cancellationToken);
 
         campaign.Status = Campaign.Closed;
         campaign.ClosedAt = now;
-        campaign.ClosedBy = admin;
+        campaign.ClosedBy = admin.Id;
         campaign.CloseReason = reason;
         await db.SaveChangesAsync(cancellationToken);
 
@@ -96,10 +105,11 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
 
     /// <summary>
     /// Moves one item to another reviewer (C3). Always with a reason, because an Admin handing their
-    /// own items to a friendly reviewer is possible by design and has to be visible (threat model).
+    /// own items to a friendly reviewer has to be visible (threat model).
     /// </summary>
+    /// <param name="expected">Who had the item when an approved move was asked for.</param>
     public async Task<IResult> ReassignAsync(
-        Guid id, Guid itemId, Guid to, string reason, Guid admin, CancellationToken cancellationToken)
+        Guid id, Guid itemId, Guid to, string reason, Actor admin, CancellationToken cancellationToken, Guid? expected = null)
     {
         // Campaign, then item: the order decisions and closing use too.
         var campaign = (await db.Campaigns.FromSql($"SELECT * FROM campaigns WHERE id = {id} FOR SHARE")
@@ -119,6 +129,11 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
         {
             return NotAReviewer();
         }
+        if (expected is not null && item.ReviewerUserId != expected)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "The item has moved to someone else since this was asked for");
+        }
         if (item.ReviewerUserId == to)
         {
             return Results.Ok(ItemView.From(item));
@@ -130,10 +145,16 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
         }
 
         var from = item.ReviewerUserId;
+        if (await approvals.HoldAsync(
+            admin, Approval.ItemReassign, id, itemId, new ApprovalDetails(Items: 1, From: from, To: to), reason, cancellationToken) is { } held)
+        {
+            return held;
+        }
+
         item.ReviewerUserId = to;
         await db.SaveChangesAsync(cancellationToken);
-        await audit.WriteAsync(admin, "campaign_item.reassigned", "campaign_item", item.Id,
-            new { campaignId = id, from, to, reason }, cancellationToken);
+        await audit.WriteAsync(admin.Id, "campaign_item.reassigned", "campaign_item", item.Id,
+            admin.AuditData(new { campaignId = id, from, to, reason }), cancellationToken);
         return Results.Ok(ItemView.From(item));
     }
 
@@ -142,7 +163,7 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
     /// whoever decided them. Each item gets its own audit event, as if it had been moved alone.
     /// </summary>
     public async Task<IResult> ReassignAllAsync(
-        Guid id, Guid from, Guid to, string reason, Guid admin, CancellationToken cancellationToken)
+        Guid id, Guid from, Guid to, string reason, Actor admin, CancellationToken cancellationToken)
     {
         // Campaign, then items by id: the same lock order as decisions and closing.
         var campaign = (await db.Campaigns.FromSql($"SELECT * FROM campaigns WHERE id = {id} FOR SHARE")
@@ -173,12 +194,17 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
         }
 
         var ids = items.Select(i => i.Id).ToList();
+        if (ids.Count > 0 && await approvals.HoldAsync(
+            admin, Approval.ReviewerReassign, id, from, new ApprovalDetails(Items: ids.Count, From: from, To: to), reason, cancellationToken) is { } held)
+        {
+            return held;
+        }
         await db.CampaignItems.Where(i => ids.Contains(i.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(i => i.ReviewerUserId, to), cancellationToken);
         foreach (var item in ids)
         {
-            var written = await audit.WriteAsync(admin, "campaign_item.reassigned", "campaign_item", item,
-                new { campaignId = id, from, to, reason, bulk = true }, cancellationToken);
+            var written = await audit.WriteAsync(admin.Id, "campaign_item.reassigned", "campaign_item", item,
+                admin.AuditData(new { campaignId = id, from, to, reason, bulk = true }), cancellationToken);
             // Each write scans everything tracked, so hundreds of finished events would slow the later ones down.
             db.Entry(written).State = EntityState.Detached;
         }

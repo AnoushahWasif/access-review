@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using AccessReview.Core;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Approvals;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
@@ -268,7 +269,7 @@ internal static class CampaignEndpoints
             });
         }
         var admin = Guid.Parse(users.GetUserId(principal)!);
-        return await db.CommitIfDoneAsync(() => actions.CloseAsync(id, reason, admin, cancellationToken), cancellationToken);
+        return await db.CommitIfDoneAsync(() => actions.CloseAsync(id, reason, new Actor(admin), cancellationToken), cancellationToken);
     }
 
     private static async Task<IResult> ReassignAsync(
@@ -283,7 +284,7 @@ internal static class CampaignEndpoints
         }
         var admin = Guid.Parse(users.GetUserId(principal)!);
         return await db.CommitIfDoneAsync(
-            () => actions.ReassignAsync(id, itemId, request.ReviewerUserId!.Value, reason, admin, cancellationToken), cancellationToken);
+            () => actions.ReassignAsync(id, itemId, request.ReviewerUserId!.Value, reason, new Actor(admin), cancellationToken), cancellationToken);
     }
 
     private static async Task<IResult> ReassignAllAsync(
@@ -306,7 +307,7 @@ internal static class CampaignEndpoints
         }
         var admin = Guid.Parse(users.GetUserId(principal)!);
         return await db.CommitIfDoneAsync(
-            () => actions.ReassignAllAsync(id, request.FromUserId!.Value, request.ReviewerUserId!.Value, reason, admin, cancellationToken),
+            () => actions.ReassignAllAsync(id, request.FromUserId!.Value, request.ReviewerUserId!.Value, reason, new Actor(admin), cancellationToken),
             cancellationToken);
     }
 

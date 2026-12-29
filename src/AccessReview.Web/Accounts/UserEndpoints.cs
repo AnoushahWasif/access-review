@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Approvals;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Database;
@@ -32,7 +33,7 @@ internal static class UserEndpoints
 
     private static async Task<IResult> ChangeAsync(
         Guid id, ChangeUserRequest request, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users,
-        TimeProvider time, AuditLog audit, CancellationToken cancellationToken)
+        UserActions actions, CancellationToken cancellationToken)
     {
         if ((request.Role is null && request.Disabled is null)
             || (request.Role is not null && !Roles.All.Contains(request.Role)))
@@ -49,59 +50,7 @@ internal static class UserEndpoints
                 "Ask another admin. This is what keeps at least one admin able to sign in.");
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (await LockAndCheckActorAsync(db, actorId, cancellationToken) is { } refused)
-        {
-            return refused;
-        }
-
-        var user = await users.FindByIdAsync(id.ToString());
-        if (user is null)
-        {
-            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such user");
-        }
-
-        var role = request.Role ?? user.Role;
-        var disabledAt = request.Disabled switch
-        {
-            true => user.DisabledAt ?? time.GetUtcNow(),
-            false => null,
-            null => user.DisabledAt,
-        };
-        if (role == user.Role && disabledAt == user.DisabledAt)
-        {
-            return Results.Ok(await ViewAsync(db, id, cancellationToken));
-        }
-        if (role == Roles.Admin && user.Role != Roles.Admin && !user.TwoFactorEnabled)
-        {
-            return Conflict("This user needs an authenticator app before they can be an admin",
-                "Admins can't sign in without TOTP, so promoting them now would lock them out.");
-        }
-
-        var (oldRole, wasDisabled) = (user.Role, user.DisabledAt is not null);
-        user.Role = role;
-        user.DisabledAt = disabledAt;
-        // A new stamp fails their session's next stamp check, so the change reaches an existing
-        // session within a minute instead of at its 8-hour expiry.
-        var updated = await users.UpdateSecurityStampAsync(user);
-        if (!updated.Succeeded)
-        {
-            return Conflict("The user changed while you were editing", "Reload and try again.");
-        }
-
-        // Last before commit: the audit lock is held from here until the commit.
-        if (role != oldRole)
-        {
-            await audit.WriteAsync(actorId, "user.role_changed", "user", user.Id,
-                new { From = oldRole, To = role }, cancellationToken);
-        }
-        if ((disabledAt is not null) != wasDisabled)
-        {
-            await audit.WriteAsync(actorId, disabledAt is null ? "user.enabled" : "user.disabled", "user", user.Id,
-                null, cancellationToken);
-        }
-        await transaction.CommitAsync(cancellationToken);
-        return Results.Ok(await ViewAsync(db, id, cancellationToken));
+        return await db.CommitIfDoneAsync(() => actions.ChangeAsync(id, request, new Actor(actorId), cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -217,7 +166,7 @@ internal static class UserEndpoints
     }
 
     /// <summary>Takes the user-changes lock, then refuses an actor who is no longer an active admin.</summary>
-    private static async Task<IResult?> LockAndCheckActorAsync(
+    internal static async Task<IResult?> LockAndCheckActorAsync(
         AppDbContext db, Guid actorId, CancellationToken cancellationToken)
     {
         // Two admins disabling each other at the same moment would otherwise both succeed.
@@ -230,7 +179,7 @@ internal static class UserEndpoints
             : Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "You're no longer an active admin");
     }
 
-    private static Task<UserView> ViewAsync(AppDbContext db, Guid id, CancellationToken cancellationToken) =>
+    internal static Task<UserView> ViewAsync(AppDbContext db, Guid id, CancellationToken cancellationToken) =>
         Views(db, db.Users.Where(u => u.Id == id)).SingleAsync(cancellationToken);
 
     private static IQueryable<UserView> Views(AppDbContext db, IQueryable<AppUser> users) =>
@@ -239,7 +188,7 @@ internal static class UserEndpoints
             db.People.Where(p => p.UserId == u.Id).Select(p => new UserPerson(p.EmployeeId, p.DisplayName)).FirstOrDefault(),
             u.NoPerson));
 
-    private static IResult Conflict(string title, string detail) =>
+    internal static IResult Conflict(string title, string detail) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, title: title, detail: detail);
 }
 
