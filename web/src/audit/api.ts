@@ -56,6 +56,7 @@ export const targetTypes = [
   { value: 'upload', label: 'Uploads' },
   { value: 'user', label: 'Users' },
   { value: 'invitation', label: 'Invitations' },
+  { value: 'approval', label: 'Approvals' },
 ] as const;
 
 const actionWords: Record<string, string> = {
@@ -89,6 +90,10 @@ const actionWords: Record<string, string> = {
   'second_factor.resealed': 'Authenticator keys moved to a new key',
   'invitation.created': 'Invitation sent',
   'invitation.accepted': 'Invitation accepted',
+  'approval.requested': 'Asked for a second Admin’s approval',
+  'approval.approved': 'Request approved',
+  'approval.rejected': 'Request rejected',
+  'approval.withdrawn': 'Request withdrawn',
 };
 
 /** Known actions in words; anything newer than this list shows as the server names it. */

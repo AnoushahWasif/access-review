@@ -4,6 +4,7 @@ using AccessReview.Core.Database;
 using AccessReview.Core.Jobs;
 using AccessReview.Web;
 using AccessReview.Web.Accounts;
+using AccessReview.Web.Approvals;
 using AccessReview.Web.Audit;
 using AccessReview.Web.Auth;
 using AccessReview.Web.Campaigns;
@@ -37,7 +38,7 @@ builder.Services.AddOptions<DatabaseSettings>()
     .ValidateOnStart();
 builder.Services.AddOptions<AppSettings>()
     .BindConfiguration("App")
-    .Validate(settings => AppSettings.IsValidPublicUrl(settings.PublicUrl, builder.Environment.IsDevelopment()),
+    .Validate(settings => PublicUrl.IsValid(settings.PublicUrl, builder.Environment.IsDevelopment()),
         "App:PublicUrl must be an absolute https URL with no query or fragment.")
     .Validate(settings => OrgCalendar.FindZone(settings.TimeZone) is not null,
         "App:TimeZone must be an IANA time zone id such as Europe/London, or unset for UTC.")
@@ -55,6 +56,9 @@ builder.Services.AddScoped<InvitationService>();
 builder.Services.AddScoped<TotpResetService>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<JobQueue>();
+builder.Services.AddScoped<CampaignActions>();
+builder.Services.AddScoped<ApprovalGate>();
+builder.Services.AddScoped<UserActions>();
 builder.Services.AddSpaHosting();
 
 var app = builder.Build();
@@ -109,6 +113,7 @@ app.MapCampaignEndpoints();
 app.MapReviewEndpoints();
 app.MapRemediationEndpoints();
 app.MapEvidenceEndpoints();
+app.MapApprovalEndpoints();
 app.MapSpaFallback();
 
 await app.RunAsync();

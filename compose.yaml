@@ -1,8 +1,9 @@
-# Local stack: postgres, a one-off migrate, the web app and the worker.
+# Local stack: postgres, a one-off migrate, the web app, the worker and a mail catcher.
 #   scripts/dev-cert.sh            # once: a localhost certificate and the second-factor key in .certs/
 #   cp .env.example .env           # then fill in the three passwords
 #   docker compose up --build
-# The app is then at https://localhost:8443 (self-signed, so the browser warns once).
+# The app is then at https://localhost:8443 (self-signed, so the browser warns once), and the emails
+# it sends are at http://localhost:8025. Nothing is delivered to anyone.
 
 name: access-review
 
@@ -42,7 +43,7 @@ services:
     image: access-review-web:local
     environment:
       ConnectionStrings__App: *app-db
-      App__PublicUrl: https://localhost:8443/
+      App__PublicUrl: &public-url https://localhost:8443/
       # Due dates and end dates are dates here. Set on both, so a missing zone database fails at startup.
       App__TimeZone: &time-zone America/New_York
       Kestrel__Certificates__Default__Path: /certs/localhost.crt
@@ -65,8 +66,23 @@ services:
     environment:
       ConnectionStrings__App: *app-db
       App__TimeZone: *time-zone
+      App__PublicUrl: *public-url
+      Mail__Host: mailpit
+      Mail__Port: 1025
+      Mail__From: access-review@example.test
+      # Mailpit only: it never leaves this Compose network. A real mail server must offer STARTTLS.
+      Mail__AllowPlaintext: "true"
     depends_on:
       migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:8025:8025"
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

@@ -38,6 +38,23 @@ test('progress by reviewer and by system, with disabled and overdue reviewers ma
   expect(screen.getByText(/199 of 200 decided \(99%\)/)).toBeInTheDocument();
 });
 
+test('who was emailed, when and about what, and whose email is failing', async () => {
+  campaignApi('auditor', () =>
+    detail({
+      reviewers: detail().reviewers.map((r) =>
+        r.userId === 'u2' ? { ...r, lastReminder: { kind: 'due_soon', sentAt: '2026-12-28T08:01:30Z' } } : { ...r, reminderFailing: true },
+      ),
+    }),
+  );
+  renderApp('/campaigns/c1');
+
+  const [owner, gone] = within(await screen.findByRole('region', { name: 'By reviewer' })).getAllByRole('listitem');
+  expect(owner).toHaveTextContent('Last emailed 2026-12-28 08:01 UTC about the due date coming up');
+  expect(owner).not.toHaveTextContent('couldn’t be sent');
+  expect(gone).toHaveTextContent('A reminder email couldn’t be sent.');
+  expect(gone).not.toHaveTextContent('Last emailed');
+});
+
 const withUnknown = () => detail({ reviewers: detail().reviewers.map((r) => ({ ...r, personKnown: r.userId !== 'u2' })) });
 
 test('reviewers without an HR record are named, with the fix for whoever can make it', async () => {

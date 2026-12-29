@@ -1,4 +1,5 @@
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Approvals;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using Microsoft.AspNetCore.Identity;
@@ -27,7 +28,7 @@ internal sealed class InvitationService(
 
     /// <summary>Run inside a transaction: the invitation and its audit event commit together.</summary>
     public Task<IssuedLink> IssueAsync(
-        string email, string role, Guid? createdBy, TimeSpan lifetime, CancellationToken cancellationToken) =>
+        string email, string role, Actor? createdBy, TimeSpan lifetime, CancellationToken cancellationToken) =>
         IssueAsync(email, role, createdBy, lifetime, resetUserId: null, cancellationToken);
 
     /// <summary>
@@ -40,11 +41,11 @@ internal sealed class InvitationService(
         await db.Invitations
             .Where(i => i.UserId == user.Id && i.UsedAt == null)
             .ExecuteUpdateAsync(set => set.SetProperty(i => i.UsedAt, now), cancellationToken);
-        return await IssueAsync(user.Email!, user.Role, createdBy, ResetLinkLifetime, user.Id, cancellationToken);
+        return await IssueAsync(user.Email!, user.Role, createdBy is { } admin ? new Actor(admin) : null, ResetLinkLifetime, user.Id, cancellationToken);
     }
 
     private async Task<IssuedLink> IssueAsync(
-        string email, string role, Guid? createdBy, TimeSpan lifetime, Guid? resetUserId,
+        string email, string role, Actor? createdBy, TimeSpan lifetime, Guid? resetUserId,
         CancellationToken cancellationToken)
     {
         var token = InvitationToken.New();
@@ -55,15 +56,16 @@ internal sealed class InvitationService(
             Role = role,
             TokenHash = InvitationToken.Hash(token),
             ExpiresAt = time.GetUtcNow() + lifetime,
-            CreatedBy = createdBy,
+            CreatedBy = createdBy?.Id,
             UserId = resetUserId,
         };
         db.Invitations.Add(invitation);
         await db.SaveChangesAsync(cancellationToken);
         // Never the token, which auditors could read, nor the email, which the log could never
         // erase (#52). The invitation row keeps the email and the audit page looks it up.
-        await audit.WriteAsync(createdBy, "invitation.created", "invitation", invitation.Id,
-            new { invitation.Role, invitation.ExpiresAt }, cancellationToken);
+        var data = new { invitation.Role, invitation.ExpiresAt };
+        await audit.WriteAsync(createdBy?.Id, "invitation.created", "invitation", invitation.Id,
+            createdBy is null ? data : createdBy.AuditData(data), cancellationToken);
         // After '#': browsers don't send the fragment to the server, so the token stays out of
         // access logs, proxies and Referer headers. The page posts it in a request body instead.
         return new IssuedLink(settings.Value.Link($"accept#token={token}"), invitation.ExpiresAt);

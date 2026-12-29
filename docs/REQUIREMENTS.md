@@ -89,11 +89,22 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 
 **C3. Reassign.** As an Admin, I move items to another reviewer (a manager left mid-campaign). The rule against reviewing your own access is checked again. I can move one item, or everything a reviewer hasn't decided at once.
 
-**C4. Track progress.** As an Admin, I see progress per reviewer (decided, open, overdue) and per system. Reminders are on-screen only in v1, with no email.
+**C4. Track progress.** As an Admin, I see progress per reviewer (decided, open, overdue) and per system. If a mail server is set up, reviewers with open items get an email when the campaign starts, 3 days before it's due, and when it's overdue. Each goes out once and holds only a due date and a link.
 
 **C5. Close a campaign.** As an Admin, I close the campaign once all items are decided, or earlier with a written reason. In that case the open items are recorded as "not reviewed", never as kept.
 - After closing, decisions, reviewers and items can't change. The database rejects updates to items of a closed campaign. That isn't only a UI rule.
 - Every revoke decision becomes a remediation assigned to the system owner, due 14 days after close.
+
+### Approvals
+
+**A1. Get a second Admin to agree.** As the organisation, I can require two Admins for actions one could misuse (`App:RequireApproval`, off by default).
+- These wait: closing with open items, moving items to another reviewer (drafts too), inviting an Admin or Auditor, and a role change or re-enable that gives someone more access as an Admin or Auditor.
+- Closing a finished campaign, inviting a member, and disabling or demoting someone don't wait. Shutting out a stolen account has to be quick.
+- Nothing changes until another Admin approves. Then the action runs with all its usual checks. If it no longer fits (the item moved, the campaign closed), nothing changes and the approver is told why.
+- I can't approve my own request, but I can withdraw it. A request runs out after 7 days, and only one can be open for the same thing.
+- With no other active Admin, the action is refused.
+- An approved invitation's link is shown to the approver, not to whoever asked.
+- The audit log and evidence name both Admins, and rejected requests about a campaign are in its evidence.
 
 ### After the review
 
@@ -172,7 +183,7 @@ People who will try to get around the process, not just attackers from outside:
 
 - Removing access automatically (decision 4 in `ARCHITECTURE.md`).
 - SSO / OIDC sign-in. Planned next. Local accounts with TOTP come first.
-- Email notifications. On-screen only.
+- Email about anything other than open reviews: invitation links, removals and failed syncs stay on screen.
 - More than one organisation per install. Each company runs its own copy (decision 1 in `ARCHITECTURE.md`).
 - Connectors other than GitHub and CSV.
 - A mobile app. The web UI must work on a phone-width screen.

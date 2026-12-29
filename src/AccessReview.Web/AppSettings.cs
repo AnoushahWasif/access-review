@@ -29,6 +29,12 @@ internal sealed class AppSettings
     /// </summary>
     public string[] TrustedProxies { get; set; } = [];
 
+    /// <summary>
+    /// Whether closing early, reassigning items, and giving someone the Admin or Auditor role need a second
+    /// Admin (#3). A setting on the server and not in the app, so an Admin can't switch it off.
+    /// </summary>
+    public bool RequireApproval { get; set; }
+
     public static bool IsValidSecondFactorKey(string? path)
     {
         try
@@ -43,11 +49,5 @@ internal sealed class AppSettings
     }
 
     public Uri Link(string pathAndFragment) =>
-        new($"{PublicUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/')}/{pathAndFragment}");
-
-    public static bool IsValidPublicUrl(Uri? url, bool isDevelopment) =>
-        url is { IsAbsoluteUri: true }
-        && (url.Scheme == Uri.UriSchemeHttps || (isDevelopment && url.Scheme == Uri.UriSchemeHttp))
-        && string.IsNullOrEmpty(url.Query)
-        && string.IsNullOrEmpty(url.Fragment);
+        Core.PublicUrl.Link(PublicUrl!, pathAndFragment);
 }
