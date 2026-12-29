@@ -334,7 +334,8 @@ public sealed class ApprovalTests(PostgresFixture postgres)
         Is(HttpStatusCode.OK, approved);
         Assert.StartsWith("https://reviews.example.test/accept#token=",
             (await approved.JsonAsync()).GetProperty("invitation").GetProperty("link").GetString(), StringComparison.Ordinal);
-        Assert.Equal((role, (Guid?)s.AdminId), await context.Invitations.Select(i => ValueTuple.Create(i.Role, i.CreatedBy)).SingleAsync(Ct));
+        var invitation = await context.Invitations.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal((role, (Guid?)s.AdminId), (invitation.Role, invitation.CreatedBy));
         // Neither the address nor the token reaches the log.
         Assert.All(await ChainAsync(s.App.Db), e => Assert.DoesNotContain("example.test", e.Data, StringComparison.Ordinal));
     }

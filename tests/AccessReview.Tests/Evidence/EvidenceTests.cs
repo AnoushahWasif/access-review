@@ -318,7 +318,7 @@ public sealed class EvidenceTests(PostgresFixture postgres)
 
         var row = Assert.Single(Rows(files, EvidencePack.Reassignments));
         Assert.EndsWith(
-            $",{s.Plain},AWS,sam,ReadOnly,lead@example.test,{s.LeadId},other@example.test,{s.OtherId},admin@example.test,{s.AdminId},\"Lead, on leave\"",
+            $",{s.Plain},AWS,sam,ReadOnly,lead@example.test,{s.LeadId},other@example.test,{s.OtherId},admin@example.test,{s.AdminId},,,\"Lead, on leave\"",
             row, StringComparison.Ordinal);
         var summary = Text(files, EvidencePack.Summary);
         Assert.Contains("- 4 items were not reviewed.", summary, StringComparison.Ordinal);
