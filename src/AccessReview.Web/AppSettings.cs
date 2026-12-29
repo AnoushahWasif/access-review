@@ -35,6 +35,12 @@ internal sealed class AppSettings
     /// </summary>
     public bool RequireApproval { get; set; }
 
+    /// <summary>
+    /// A folder where the worker saves the audit log's latest hash each day, and the chain check reads it back (#4).
+    /// It only proves something if whoever owns the database can't write there. Unset means none are kept.
+    /// </summary>
+    public string? AnchorDirectory { get; set; }
+
     public static bool IsValidSecondFactorKey(string? path)
     {
         try
