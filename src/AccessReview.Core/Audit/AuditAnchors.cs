@@ -70,6 +70,8 @@ public sealed class AuditAnchors(string directory)
         try
         {
             var probe = Path.Combine(directory, $".{Guid.NewGuid():N}.tmp");
+            // The folder comes from the server's own settings, never from a request.
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine
             File.WriteAllBytes(probe, []);
             File.Delete(probe);
             return null;
