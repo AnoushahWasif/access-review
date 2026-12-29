@@ -21,7 +21,8 @@ RUN dotnet restore src/AccessReview.Web/AccessReview.Web.csproj \
  && dotnet restore src/AccessReview.Worker/AccessReview.Worker.csproj
 COPY src/ src/
 RUN dotnet publish src/AccessReview.Web/AccessReview.Web.csproj -c Release --no-restore -o /out/web \
- && dotnet publish src/AccessReview.Worker/AccessReview.Worker.csproj -c Release --no-restore -o /out/worker
+ && dotnet publish src/AccessReview.Worker/AccessReview.Worker.csproj -c Release --no-restore -o /out/worker \
+ && mkdir /out/anchors
 
 # Chiseled: no shell, no package manager, runs as the non-root "app" user.
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled@sha256:b0d2fb5222beaf8dd6501192a8cafbef42a04fcfcc72602ecd4c4e756aacc2fb AS web
@@ -31,6 +32,8 @@ WORKDIR /app
 COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=build /out/web ./
 COPY --from=spa /repo/src/AccessReview.Web/wwwroot ./wwwroot
+# Empty, and owned by app: a new volume mounted here takes this owner, or the worker couldn't write to it.
+COPY --from=build --chown=app:app /out/anchors /anchors
 ENV ASPNETCORE_URLS=https://+:8443
 EXPOSE 8443
 # The chiseled images already default to this user; saying so keeps it true if the base changes.
@@ -41,5 +44,6 @@ FROM mcr.microsoft.com/dotnet/runtime:10.0.16-noble-chiseled@sha256:4b36d20ce5c8
 WORKDIR /app
 COPY --from=build /usr/share/zoneinfo /usr/share/zoneinfo
 COPY --from=build /out/worker ./
+COPY --from=build --chown=app:app /out/anchors /anchors
 USER app
 ENTRYPOINT ["dotnet", "AccessReview.Worker.dll"]

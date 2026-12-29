@@ -49,8 +49,10 @@ services:
       Kestrel__Certificates__Default__Path: /certs/localhost.crt
       Kestrel__Certificates__Default__KeyPath: /certs/localhost.key
       App__SecondFactorKeyPath: /certs/second-factor.key
+      App__AnchorDirectory: /anchors
     volumes:
       - ./.certs:/certs:ro
+      - audit-anchors:/anchors:ro
     ports:
       - "127.0.0.1:8443:8443"
     depends_on:
@@ -72,6 +74,10 @@ services:
       Mail__From: access-review@example.test
       # Mailpit only: it never leaves this Compose network. A real mail server must offer STARTTLS.
       Mail__AllowPlaintext: "true"
+      # On this machine only, so it shows how the check works. For real use, see DEPLOYMENT.md.
+      App__AnchorDirectory: /anchors
+    volumes:
+      - audit-anchors:/anchors
     depends_on:
       migrate: { condition: service_completed_successfully }
     read_only: true
@@ -90,3 +96,4 @@ services:
 
 volumes:
   postgres-data:
+  audit-anchors:

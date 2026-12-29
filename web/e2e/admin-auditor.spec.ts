@@ -37,5 +37,7 @@ test.describe('auditor', () => {
     await page.goto('/audit');
     await page.getByRole('button', { name: 'Check the chain' }).click();
     await expect(page.getByText(/^Intact\. \d+ events checked/)).toBeVisible();
+    // The worker saved this one, and the web app read it back from the shared folder.
+    await expect(page.getByText(/^Matches (the 1 copy|all \d+ copies) of the hash kept outside the database/)).toBeVisible();
   });
 });

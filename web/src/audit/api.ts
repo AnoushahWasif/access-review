@@ -22,6 +22,28 @@ export interface ChainReport {
   headSeq: number | null;
   headHash: string;
   brokenAt: { seq: number; reason: string } | null;
+  /** The log against the hashes saved outside the database; null if none are kept. */
+  anchors: {
+    matching: number;
+    latestSeq: number | null;
+    latestAt: string | null;
+    problems: { file: string; seq: number | null; reason: 'rewritten' | 'cut_short' | 'unreadable' }[];
+  } | null;
+}
+
+const anchorWords = {
+  rewritten: (seq: number) => `event #${String(seq)} has a different hash now, so the log was rewritten at or before it`,
+  cut_short: (seq: number) => `event #${String(seq)} is gone from the end of the log`,
+  unreadable: () => 'this copy can’t be read, so it was damaged or changed',
+};
+
+export function anchorProblemText({ file, seq, reason }: NonNullable<ChainReport['anchors']>['problems'][number]): string {
+  return `${file}: ${anchorWords[reason](seq ?? 0)}.`;
+}
+
+/** Copies are daily, so an old latest one means newer ones were never made, or were removed. */
+export function anchorsAreLate(latestAt: string, now = Date.now()): boolean {
+  return now - new Date(latestAt).getTime() > 2 * 24 * 60 * 60 * 1000;
 }
 
 export const auditPageSize = 50;

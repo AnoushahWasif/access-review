@@ -3,6 +3,7 @@ using AccessReview.Core.Audit;
 using AccessReview.Core.Database;
 using AccessReview.Web.Auth;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AccessReview.Web.Audit;
 
@@ -102,11 +103,16 @@ internal static class AuditEndpoints
         return document.RootElement.Clone();
     }
 
-    private static async Task<IResult> VerifyAsync(AppDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> VerifyAsync(
+        AppDbContext db, IOptions<AppSettings> settings, CancellationToken cancellationToken)
     {
-        var report = await AuditChain.VerifyAsync(db, cancellationToken);
+        var directory = settings.Value.AnchorDirectory;
+        var saved = string.IsNullOrWhiteSpace(directory) ? null : new AuditAnchors(directory).Read();
+        var (report, anchors) = await AuditChain.VerifyAsync(db, saved ?? [], cancellationToken);
         return Results.Ok(new ChainView(
-            report.Valid, report.Checked, report.HeadSeq, Convert.ToHexStringLower(report.HeadHash), report.BrokenAt));
+            report.Valid && anchors.Problems.Count == 0, report.Checked, report.HeadSeq,
+            Convert.ToHexStringLower(report.HeadHash), report.BrokenAt,
+            saved is null ? null : new AnchorsView(anchors.Matching, anchors.Latest?.Seq, anchors.Latest?.At, anchors.Problems)));
     }
 
     private static AuditEventView View(
@@ -133,4 +139,9 @@ internal sealed record AuditEventView(
     long Seq, Guid Id, DateTimeOffset At, Guid? ActorUserId, string? ActorEmail, string Action, string TargetType,
     Guid? TargetId, string? TargetEmail, JsonElement Data, IReadOnlyDictionary<string, string> DataEmails, string Hash);
 
-internal sealed record ChainView(bool Valid, int Checked, long? HeadSeq, string HeadHash, ChainBreak? BrokenAt);
+/// <param name="Valid">The chain is whole, and every hash saved outside the database is still in it.</param>
+/// <param name="Anchors">Null when no hashes are saved outside the database (App:AnchorDirectory).</param>
+internal sealed record ChainView(
+    bool Valid, int Checked, long? HeadSeq, string HeadHash, ChainBreak? BrokenAt, AnchorsView? Anchors);
+
+internal sealed record AnchorsView(int Matching, long? LatestSeq, DateTimeOffset? LatestAt, IReadOnlyList<AnchorProblem> Problems);

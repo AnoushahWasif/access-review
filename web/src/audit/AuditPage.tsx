@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { problemText } from '../api/problem';
 import { formatTime } from '../format';
-import { actionText, auditPageSize, dataLines, fetchEvents, targetTypes, verifyChain, type AuditFilter } from './api';
+import { actionText, anchorProblemText, anchorsAreLate, auditPageSize, dataLines, fetchEvents, targetTypes, verifyChain, type AuditFilter, type ChainReport } from './api';
 
 export function AuditPage() {
   const [params, setParams] = useSearchParams();
@@ -150,13 +150,61 @@ function ChainCheck() {
             .
           </p>
         )}
-        {report && !report.valid && (
+        {report && !report.valid && (report.brokenAt || !report.anchors?.problems.length) && (
           <p role="alert" className="font-medium text-red-800">
             Broken{report.brokenAt ? ` at #${String(report.brokenAt.seq)}: ${report.brokenAt.reason}` : ''}. Events from there on can’t be trusted as
             recorded.
           </p>
         )}
+        {report && <Anchors report={report} />}
       </div>
     </section>
+  );
+}
+
+/** The chain alone can’t show that all of it was recomputed. A hash saved earlier, somewhere else, can. */
+function Anchors({ report }: { report: ChainReport }) {
+  const { anchors } = report;
+  if (!anchors) {
+    return (
+      <p className="mt-1 text-sm text-slate-700">
+        No copies of the hash are kept outside the database, so this can’t show whether its owner rewrote the whole log.
+      </p>
+    );
+  }
+  if (anchors.problems.length > 0) {
+    return (
+      <div role="alert" className="mt-2 rounded border border-red-300 bg-red-50 p-3 text-red-900">
+        <p className="font-medium">The log doesn’t match the copies of its hash kept outside the database</p>
+        <ul className="mt-1 list-disc pl-5 text-sm">
+          {anchors.problems.map((p) => (
+            <li key={p.file} className="break-words">
+              {anchorProblemText(p)}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-1 text-sm">Restoring the database from an older backup also does this. If nobody did, treat the log as tampered with.</p>
+      </div>
+    );
+  }
+  // Nothing after a break was read, so “matches” would claim too much.
+  if (report.brokenAt) {
+    return null;
+  }
+  if (!anchors.latestAt) {
+    return <p className="mt-1 text-sm text-slate-700">No copy of the hash has been saved outside the database yet. The worker saves one a day.</p>;
+  }
+  return (
+    <>
+      <p className="mt-1 text-sm">
+        Matches {anchors.matching === 1 ? 'the 1 copy' : `all ${String(anchors.matching)} copies`} of the hash kept outside the database, the latest from{' '}
+        {formatTime(anchors.latestAt)} (#{anchors.latestSeq}).
+      </p>
+      {anchorsAreLate(anchors.latestAt) && (
+        <p className="mt-1 text-sm font-medium text-amber-900">
+          One should be saved every day, and the latest is from {formatTime(anchors.latestAt)}. Either the worker isn’t saving them or some were removed.
+        </p>
+      )}
+    </>
   );
 }

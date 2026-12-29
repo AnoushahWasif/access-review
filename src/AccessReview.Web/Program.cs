@@ -46,6 +46,8 @@ builder.Services.AddOptions<AppSettings>()
         "App:SecondFactorKeyPath must name a readable file holding 32 random bytes in base64 (scripts/dev-cert.sh writes one for local runs).")
     .Validate(settings => settings.OldSecondFactorKeyPaths.All(AppSettings.IsValidSecondFactorKey),
         "App:OldSecondFactorKeyPaths must list readable files, each holding 32 random bytes in base64. Leave it out when no key is being replaced.")
+    .Validate(settings => string.IsNullOrWhiteSpace(settings.AnchorDirectory) || Directory.Exists(settings.AnchorDirectory),
+        "App:AnchorDirectory must be an existing folder, the same one the worker writes to. Leave it out to keep no copies.")
     .Validate(settings => ProxyHeaders.IsValid(settings.TrustedProxies),
         "App:TrustedProxies must list proxy IP addresses or CIDR networks such as 10.0.0.0/24. A /0 network would trust every client.")
     .ValidateOnStart();

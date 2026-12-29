@@ -17,6 +17,7 @@ internal static class Program
             builder.Configuration.GetSection("Mail").Get<MailSettings>(),
             builder.Configuration.GetValue<Uri>("App:PublicUrl"),
             builder.Environment.IsDevelopment());
+        builder.Services.AddAuditAnchors(builder.Configuration["App:AnchorDirectory"]);
         using var host = builder.Build();
         var logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("AccessReview.Worker");
         SecretFile.WarnIfShared(logger, builder.Configuration["GitHub:PrivateKeyPath"], "GitHub:PrivateKeyPath");
