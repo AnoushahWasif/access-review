@@ -4,6 +4,7 @@ using System.Text.Json;
 using AccessReview.Core.Accounts;
 using AccessReview.Tests.Auth;
 using AccessReview.Tests.Database;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace AccessReview.Tests.Reviews;
@@ -32,9 +33,10 @@ internal sealed class ReviewSetup : IAsyncDisposable
     public Guid Flagged { get; } = Guid.CreateVersion7();
     public Guid Privileged { get; } = Guid.CreateVersion7();
 
-    public static async Task<ReviewSetup> CreateAsync(PostgresFixture postgres, string status = "active", int dueInDays = 30)
+    public static async Task<ReviewSetup> CreateAsync(PostgresFixture postgres, string status = "active", int dueInDays = 30,
+        Action<IServiceCollection>? configureServices = null, IEnumerable<(string Key, string Value)>? settings = null)
     {
-        var app = new AuthTestApp(await (await postgres.CreateDatabaseAsync()).MigrateAsync());
+        var app = new AuthTestApp(await (await postgres.CreateDatabaseAsync()).MigrateAsync(), configureServices, settings);
         var (admin, adminId) = await SignedInAsync(app, "admin@example.test", Roles.Admin);
         var (lead, leadId) = await SignedInAsync(app, "lead@example.test", Roles.Member);
         var (other, otherId) = await SignedInAsync(app, "other@example.test", Roles.Member);
@@ -52,7 +54,7 @@ internal sealed class ReviewSetup : IAsyncDisposable
         return setup;
     }
 
-    private static async Task<(HttpClient, Guid)> SignedInAsync(AuthTestApp app, string email, string role)
+    public static async Task<(HttpClient Browser, Guid Id)> SignedInAsync(AuthTestApp app, string email, string role)
     {
         var (user, key) = await app.CreateUserAsync(email, role, totp: role == Roles.Admin);
         var browser = app.Browser();
