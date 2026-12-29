@@ -17,8 +17,15 @@ internal static class AuditEndpoints
     private static readonly Dictionary<string, string[]> UserIdFields = new()
     {
         ["system.owner_changed"] = ["from", "to"],
-        ["campaign_item.reassigned"] = ["from", "to"],
+        ["campaign_item.reassigned"] = ["from", "to", "approvedBy"],
+        ["campaign.closed"] = ["approvedBy"],
         ["invitation.accepted"] = ["userId"],
+        ["invitation.created"] = ["approvedBy"],
+        ["user.role_changed"] = ["approvedBy"],
+        ["user.enabled"] = ["approvedBy"],
+        ["approval.requested"] = ["from", "to"],
+        ["approval.approved"] = ["requestedBy"],
+        ["approval.rejected"] = ["requestedBy"],
     };
 
     public static RouteGroupBuilder MapAuditEndpoints(this IEndpointRouteBuilder app)

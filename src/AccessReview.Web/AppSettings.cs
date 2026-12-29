@@ -29,6 +29,12 @@ internal sealed class AppSettings
     /// </summary>
     public string[] TrustedProxies { get; set; } = [];
 
+    /// <summary>
+    /// Whether closing early, reassigning items, and giving someone the Admin or Auditor role need a second
+    /// Admin (#3). A setting on the server and not in the app, so an Admin can't switch it off.
+    /// </summary>
+    public bool RequireApproval { get; set; }
+
     public static bool IsValidSecondFactorKey(string? path)
     {
         try

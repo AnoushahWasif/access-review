@@ -186,6 +186,7 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
         db.AuditEvents.AsNoTracking()
             .Where(e => (e.TargetType == "campaign" && e.TargetId == id)
                 || (e.TargetType == "campaign_item" && db.CampaignItems.Any(i => i.Id == e.TargetId && i.CampaignId == id))
+                || (e.TargetType == "approval" && db.Approvals.Any(a => a.Id == e.TargetId && a.CampaignId == id))
                 || (e.TargetType == "remediation" && db.Remediations.Any(r => r.Id == e.TargetId
                     && db.CampaignItems.Any(i => i.Id == r.CampaignItemId && i.CampaignId == id))));
 
@@ -239,7 +240,7 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
     {
         var table = new CsvTable(
             "at", "item_id", "system", "account_login", "entitlement", "from_reviewer", "from_reviewer_id", "to_reviewer",
-            "to_reviewer_id", "by", "by_id", "reason");
+            "to_reviewer_id", "by", "by_id", "approved_by", "approved_by_id", "reason");
         var items = data.Items.ToDictionary(i => i.Id);
         foreach (var e in data.Events.Where(e => e.Action == "campaign_item.reassigned"))
         {
@@ -247,12 +248,16 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
             var d = json.RootElement;
             var item = items[e.TargetId!.Value];
             var (from, to) = (d.GetProperty("from").GetGuid(), d.GetProperty("to").GetGuid());
+            var approver = ApprovedBy(d);
             table.Add(e.At, item.Id, item.SystemName, item.AccountLogin, item.EntitlementKey,
                 data.Who(from), Data.Id(from), data.Who(to), Data.Id(to), data.Who(e.ActorUserId), Data.Id(e.ActorUserId),
-                d.GetProperty("reason").GetString());
+                data.Who(approver), Data.Id(approver), d.GetProperty("reason").GetString());
         }
         return table.ToBytes();
     }
+
+    /// <summary>The second Admin, if the action needed one (#3).</summary>
+    private static Guid? ApprovedBy(JsonElement data) => data.TryGetProperty("approvedBy", out var id) ? id.GetGuid() : null;
 
     private static byte[] AuditJsonLines(List<AuditEvent> events)
     {
@@ -302,12 +307,23 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
         string Count(string? decision) => data.Items.Count(i => i.Decision == decision).ToString(CultureInfo.InvariantCulture);
         int Remediated(string status) => data.Remediations.Count(r => r.Status == status);
 
+        string Approval()
+        {
+            var closed = data.Events.LastOrDefault(e => e.Action == "campaign.closed");
+            if (closed is null)
+            {
+                return "";
+            }
+            using var json = JsonDocument.Parse(closed.Data);
+            return ApprovedBy(json.RootElement) is { } approver ? $", approved by {Md(data.Who(approver))}" : "";
+        }
+
         Line($"# Access review evidence: {Md(c.Name)}");
         Line("");
         Line(Inv($"- Campaign: `{c.Id}`"));
         Line($"- Created {CsvTable.Format(c.CreatedAt)} by {Md(data.Who(c.CreatedBy))}");
         Line($"- Activated {CsvTable.Format(c.ActivatedAt)}, due {CsvTable.Format(c.DueOn)}");
-        Line($"- Closed {CsvTable.Format(c.ClosedAt)} by {Md(data.Who(c.ClosedBy))}");
+        Line($"- Closed {CsvTable.Format(c.ClosedAt)} by {Md(data.Who(c.ClosedBy))}{Approval()}");
         Line($"- Exported {CsvTable.Format(head.At)} by {Md(data.Who(exportedBy))}");
         Line("");
         Line("## Systems");
@@ -357,7 +373,7 @@ public sealed partial class EvidencePack(AppDbContext db, AuditLog audit, OrgCal
         var moved = data.Events.Count(e => e.Action == "campaign_item.reassigned");
         Line(moved == 0
             ? "None."
-            : Inv($"{moved} items were moved to another reviewer. Each is listed with who moved it and why in {Reassignments}."));
+            : Inv($"{moved} items were moved to another reviewer. Each is listed with who moved it, who approved it if that was needed, and why in {Reassignments}."));
         Line("");
         Line("## Checking this pack");
         Line("");
