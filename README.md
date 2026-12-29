@@ -62,7 +62,7 @@ flowchart LR
 - **Two database roles.** The app role can't change the schema or edit the audit log. Migrations run separately with the migrator role, never at app start.
 - **Closed means closed.** A trigger refuses any change to a closed campaign's items, even from SQL.
 
-The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 22 recorded decisions, each with what was chosen and what it costs. The STRIDE threat model is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
+The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): 23 recorded decisions, each with what was chosen and what it costs. The STRIDE threat model is in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Quick start
 
@@ -118,7 +118,8 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 - **GitHub's member API gives no email or last sign-in.** So an Admin links each GitHub account to a person on the system's page. The app suggests a person when the login fits one name, but never links on a name alone. GitHub accounts never get the dormant hint.
 - **Logins and HR records:** a login is matched to its person by exact email. If the addresses differ, an Admin has to link them on the Users page. Until then the self-review check can't recognise that person. Campaigns warn about such reviewers but don't block. A person can have only one login.
 - **Reminder emails** need a mail server that offers STARTTLS (usually port 587). Without one, reminders are on screen only.
-- **Not built:** single sign-on with the company's identity provider, passkeys, two-person approval for sensitive admin actions, and anchoring the audit chain's head outside the database ([#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7), [#3](https://github.com/AnoushahWasif/access-review/issues/3), [#4](https://github.com/AnoushahWasif/access-review/issues/4)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
+- **Two-person approval is off until you turn it on** with `App__RequireApproval`, because it needs two Admins. It stops one Admin acting alone, not two who agree to cheat.
+- **Not built:** single sign-on with the company's identity provider, passkeys, and anchoring the audit chain's head outside the database ([#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7), [#4](https://github.com/AnoushahWasif/access-review/issues/4)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
 - **Testing and deployment:**
   - Only Chromium is tested.
   - The 1,000-person performance checks haven't been run.

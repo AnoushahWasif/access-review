@@ -95,6 +95,17 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - After closing, decisions, reviewers and items can't change. The database rejects updates to items of a closed campaign. That isn't only a UI rule.
 - Every revoke decision becomes a remediation assigned to the system owner, due 14 days after close.
 
+### Approvals
+
+**A1. Get a second Admin to agree.** As the organisation, I can require two Admins for actions one could misuse (`App:RequireApproval`, off by default).
+- These wait: closing with open items, moving items to another reviewer (drafts too), inviting an Admin or Auditor, and a role change or re-enable that gives someone more access as an Admin or Auditor.
+- Closing a finished campaign, inviting a member, and disabling or demoting someone don't wait. Shutting out a stolen account has to be quick.
+- Nothing changes until another Admin approves. Then the action runs with all its usual checks. If it no longer fits (the item moved, the campaign closed), nothing changes and the approver is told why.
+- I can't approve my own request, but I can withdraw it. A request runs out after 7 days, and only one can be open for the same thing.
+- With no other active Admin, the action is refused.
+- An approved invitation's link is shown to the approver, not to whoever asked.
+- The audit log and evidence name both Admins, and rejected requests about a campaign are in its evidence.
+
 ### After the review
 
 **R1. Do the removal.** As a system owner, I remove the access in the real system, then mark the remediation "done".
