@@ -17,10 +17,24 @@ public sealed record ChainReport(int Checked, long? HeadSeq, byte[] HeadHash, Ch
 
 public sealed record ChainBreak(long Seq, string Reason);
 
+/// <summary>How the log compares with the hashes saved outside the database (#4).</summary>
+/// <param name="Matching">How many saved hashes the log still has.</param>
+public sealed record AnchorReport(int Matching, AuditAnchor? Latest, IReadOnlyList<AnchorProblem> Problems);
+
+/// <param name="Seq">The event the file names, or null if the file couldn't be read.</param>
+public sealed record AnchorProblem(string File, long? Seq, string Reason);
+
 public static class AuditChain
 {
     public const string ContentsChanged = "contents_changed";
     public const string LinkBroken = "link_broken";
+
+    /// <summary>The log has a different hash for the event, or skips it: the history up to it was rewritten.</summary>
+    public const string Rewritten = "rewritten";
+
+    /// <summary>The log ends before the event.</summary>
+    public const string CutShort = "cut_short";
+    public const string Unreadable = "unreadable";
 
     /// <summary>Checks events in seq order and stops at the first one that fails.</summary>
     public static ChainReport Verify(IEnumerable<AuditEvent> eventsInSeqOrder)
@@ -38,9 +52,17 @@ public static class AuditChain
     }
 
     /// <summary>Streams the log from the database one event at a time, so memory doesn't grow with it.</summary>
-    public static async Task<ChainReport> VerifyAsync(AppDbContext db, CancellationToken cancellationToken)
+    public static async Task<ChainReport> VerifyAsync(AppDbContext db, CancellationToken cancellationToken) =>
+        (await VerifyAsync(db, [], cancellationToken)).Chain;
+
+    /// <param name="saved">Read before the log is, or a hash saved meanwhile could name an event this misses.</param>
+    public static async Task<(ChainReport Chain, AnchorReport Anchors)> VerifyAsync(
+        AppDbContext db, IReadOnlyList<AnchorFile> saved, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(saved);
+        var wanted = saved.Select(f => f.Anchor?.Seq).OfType<long>().ToHashSet();
+        var found = new Dictionary<long, string>();
         var verifier = new Verifier();
         await foreach (var e in db.AuditEvents.AsNoTracking().OrderBy(e => e.Seq).AsAsyncEnumerable()
             .WithCancellation(cancellationToken))
@@ -49,8 +71,40 @@ public static class AuditChain
             {
                 break;
             }
+            if (wanted.Contains(e.Seq))
+            {
+                found[e.Seq] = Convert.ToHexStringLower(e.Hash);
+            }
         }
-        return verifier.Report();
+        var chain = verifier.Report();
+        return (chain, Compare(saved, found, chain));
+    }
+
+    private static AnchorReport Compare(IReadOnlyList<AnchorFile> saved, Dictionary<long, string> found, ChainReport chain)
+    {
+        var problems = new List<AnchorProblem>();
+        var matching = 0;
+        foreach (var (file, anchor) in saved)
+        {
+            if (anchor is null)
+            {
+                problems.Add(new AnchorProblem(file, null, Unreadable));
+            }
+            else if (found.TryGetValue(anchor.Seq, out var hash) && hash == anchor.Hash)
+            {
+                matching++;
+            }
+            else if (anchor.Seq <= (chain.HeadSeq ?? 0))
+            {
+                problems.Add(new AnchorProblem(file, anchor.Seq, Rewritten));
+            }
+            // Past a break nothing was read, so nothing can be said; the break itself is the answer.
+            else if (chain.Valid)
+            {
+                problems.Add(new AnchorProblem(file, anchor.Seq, CutShort));
+            }
+        }
+        return new AnchorReport(matching, saved.LastOrDefault(f => f.Anchor is not null)?.Anchor, problems);
     }
 
     private sealed class Verifier
