@@ -55,6 +55,7 @@ builder.Services.AddScoped<InvitationService>();
 builder.Services.AddScoped<TotpResetService>();
 builder.Services.AddScoped<AuditLog>();
 builder.Services.AddScoped<JobQueue>();
+builder.Services.AddScoped<CampaignActions>();
 builder.Services.AddSpaHosting();
 
 var app = builder.Build();
