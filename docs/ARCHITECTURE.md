@@ -243,6 +243,17 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Cost: no port 465 (TLS from the first byte), only STARTTLS. If the worker dies right after sending, that email goes out twice, with the same Message-ID. A reviewer who finishes and is then given more items in the same stage isn't told again until the next one.
 - Check: tests run a month of a campaign day by day, take the mail server down, and plan from eight workers at once. CI's Compose stack sends a real email to Mailpit.
 
+**23. A held action is run again on approval, not patched in afterwards ([#3](https://github.com/AnoushahWasif/access-review/issues/3)).**
+- Problem: one Admin can bend a review alone, by moving items to a friend, closing early, or adding a fake auditor.
+- Options: let the second Admin confirm after the fact; approve first and let the requester run it; or save the request and run it when it's approved.
+- Choice: the third. Each action does all its checks, then asks `ApprovalGate` just before its first change. If approval is needed, the gate saves an `approvals` row and the endpoint answers 202. Approving calls the same action from the start as the Admin who asked, so there's no second, weaker path.
+- Inviting or promoting an Admin or Auditor is held too. Otherwise one Admin could create a second account and approve themselves.
+- With only one Admin the action is refused. An exception would make disabling the other Admins the way around it.
+- The switch is a server setting, off by default, so an Admin can't flip it and a new install with one Admin works.
+- The reason and an invited email stay in the `approvals` row. The audit log gets ids only (decision 9).
+- Cost: approvals run one at a time, under the lock user changes use. A request can go stale and has to be made again.
+- Check: tests try the ways around it (approving your own, disabling the others, promoting a disabled user first), approve and withdraw at the same moment, and change the facts between asking and approving.
+
 ## Database schema
 
 ```mermaid
@@ -260,6 +271,8 @@ erDiagram
     users ||--o{ campaign_items : reviews
     campaigns ||--o{ reminders : "sends"
     users ||--o{ reminders : gets
+    campaigns ||--o{ approvals : "asked about"
+    users ||--o{ approvals : "asks, decides"
 ```
 
 | Table | Key columns | Constraints that matter |
@@ -277,6 +290,7 @@ erDiagram
 | `remediations` | id, campaign_item_id, grant_id, status (`open`, `marked_done`, `verified`), owner_user_id, due_on, marked_done_at, verified_at, verified_by_sync_id, times_reopened | One per item |
 | `audit_events` | seq (bigint identity), id, at, actor_user_id, action, target_type, target_id, data (jsonb), prev_hash, hash | App role: INSERT and SELECT only |
 | `reminders` | id, campaign_id, user_id, kind (`started`, `due_soon`, `overdue`), created_at, job_id, sent_at | Unique (campaign_id, user_id, kind). No address: it's read from `users` when sending |
+| `approvals` | id, kind, campaign_id, target_id, details (jsonb), reason, requested_by, requested_at, expires_at, status (`pending`, `approved`, `rejected`, `withdrawn`, `expired`), decided_by, decided_at | One pending per kind and target. Check: the Admin who approves or rejects isn't the one who asked |
 | `jobs` | id, kind, payload (jsonb), status, attempts, run_after, locked_until, locked_by, last_error | Partial index on runnable jobs |
 
 All timestamps are `timestamptz` in UTC. All text from imports is length-capped on the way in.
@@ -315,6 +329,9 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `PUT /campaigns/{id}/items/{itemId}/reviewer` | Admin | Reason required. Self-review check |
 | `POST /campaigns/{id}/activate` | Admin | Draft → active |
 | `POST /campaigns/{id}/close` | Admin | With an optional reason (required if items are undecided). 409 if already closed |
+| `GET /approvals` | Admin, Auditor | `required` says whether the setting is on. Then what's waiting and the last 50 settled |
+| `POST /approvals/{id}/approve` | another Admin | Runs the action. 200, with the link if it was an invitation. 409 if it's your own, settled, expired, or no longer fits. With the setting on, the actions it covers answer 202 `{ approvalId, expiresAt }` until then |
+| `POST /approvals/{id}/reject` | Admin | Rejects, or withdraws your own |
 | `GET /reviews/items` | any member | Only my items: `?campaignId=&state=open\|decided&page=` |
 | `PUT /reviews/items/{id}/decision` | the assigned reviewer | `{ "decision": "keep" \| "revoke", "reason": "..." }` with `If-Match: <etag>` → 200 + new etag. 404 if not mine. 409 if stale or closed. 422 if the reason is missing |
 | `POST /reviews/items/bulk-keep` | the assigned reviewer | `{ "itemIds": [...] }` (≤ 200) → all or nothing. 422 names the flagged items |

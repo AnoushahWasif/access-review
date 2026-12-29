@@ -11,6 +11,7 @@
 - The key that seals authenticator keys can be replaced without anyone enrolling again. List the old key in `App:OldSecondFactorKeyPaths`, run `reseal-second-factor`, then remove it (#188).
 - Setting up an authenticator app now ends with 10 recovery codes, shown once. The new account page (your email in the header) says how many are left and makes new ones, after a code from the app. Making and using them is in the audit log, without the codes. Until now sign-in accepted recovery codes, but the app never gave anyone any (#222).
 - Reviewers with open items get an email when a campaign starts, 3 days before it's due and when it's overdue. It holds a due date and a link, nothing about the access. Off until the worker has a mail server (`Mail:Host`, see DEPLOYMENT.md). The local stack catches them in Mailpit, at http://localhost:8025. The campaign page shows who was last emailed, when and about what, and whose email can't be sent (#6).
+- With `App:RequireApproval` on, closing a campaign with open items, moving items to another reviewer, and making someone an Admin or Auditor wait until a second Admin approves them on the new Approvals page. Off by default. The audit log and the evidence pack name both Admins (#3).
 
 ### Changed
 - The web app is built with Vite 8, which needs Node 22.22.2 or later. The oldest browsers it is built for are now Chrome and Edge 111, Firefox 114 and Safari 16.4 (#129).

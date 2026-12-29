@@ -35,6 +35,7 @@ test.describe('as an admin', () => {
     ['people with the upload', () => '/people', 'Upload people'],
     ['campaigns with the new-campaign form', () => '/campaigns', 'New campaign'],
     ['an active campaign', (s) => `/campaigns/${s.campaignId}`, 'Items'],
+    ['approvals', () => '/approvals', 'Approvals'],
     ['the audit log', () => '/audit', 'Audit log'],
     ['users with the invitation form', () => '/users', 'Invite someone'],
     ['remediations', () => '/remediations', 'Remediations'],

@@ -3,6 +3,8 @@ import { useId, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { problemText } from '../api/problem';
+import { approvalsKey, isHeld, type Held } from '../approvals/api';
+import { HeldNote } from '../approvals/HeldNote';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
 import { canChange } from '../shell/RequireRole';
@@ -29,6 +31,7 @@ export function CampaignPage() {
   const { data: me } = useMe();
   // Kept here: once closed, the page reloads and the close panel is gone.
   const [closedNote, setClosedNote] = useState<string | null>(null);
+  const [closeHeld, setCloseHeld] = useState<Held | null>(null);
   const { data, isPending, error } = useQuery({
     queryKey: campaignKey(id),
     queryFn: () => fetchCampaign(id),
@@ -70,7 +73,8 @@ export function CampaignPage() {
       <Snapshot detail={data} />
       {campaign.status !== 'closed' && <UnknownReviewers detail={data} canFix={canChange(me)} />}
       {canChange(me) && campaign.status === 'draft' && <Activate detail={data} />}
-      {canChange(me) && campaign.status === 'active' && <Close detail={data} onClosed={setClosedNote} />}
+      {canChange(me) && campaign.status === 'active' && <Close detail={data} onClosed={setClosedNote} onHeld={setCloseHeld} />}
+      {closeHeld && campaign.status === 'active' && <HeldNote held={closeHeld} />}
       {closedNote && (
         <p role="status" className="mt-4">
           {closedNote}
@@ -165,6 +169,7 @@ function useRefresh(id: string) {
       queryClient.invalidateQueries({ queryKey: campaignKey(id) }),
       queryClient.invalidateQueries({ queryKey: campaignsKey }),
       queryClient.invalidateQueries({ queryKey: ['campaign-items', id] }),
+      queryClient.invalidateQueries({ queryKey: approvalsKey }),
     ]);
   };
 }
@@ -213,7 +218,7 @@ function Activate({ detail }: { detail: CampaignDetail }) {
   );
 }
 
-function Close({ detail, onClosed }: { detail: CampaignDetail; onClosed: (note: string) => void }) {
+function Close({ detail, onClosed, onHeld }: { detail: CampaignDetail; onClosed: (note: string) => void; onHeld: (held: Held | null) => void }) {
   const { campaign } = detail;
   const refresh = useRefresh(campaign.id);
   const ids = { reason: useId(), heading: useId() };
@@ -230,8 +235,15 @@ function Close({ detail, onClosed }: { detail: CampaignDetail; onClosed: (note: 
     }
     setBusy(true);
     setProblem(null);
+    onHeld(null);
     try {
       const result = await closeCampaign(campaign.id, reason.trim() === '' ? null : reason.trim());
+      if (isHeld(result)) {
+        setOpen(false);
+        onHeld(result);
+        await refresh();
+        return;
+      }
       onClosed(
         `Closed. ${String(result.notReviewed)} marked not reviewed, ${String(result.remediations)} ${result.remediations === 1 ? 'remediation' : 'remediations'} for system owners.`,
       );
@@ -295,7 +307,7 @@ function Close({ detail, onClosed }: { detail: CampaignDetail; onClosed: (note: 
   );
 }
 
-function MoveOpenItems({ campaignId, reviewer, onMoved }: { campaignId: string; reviewer: ReviewerProgress; onMoved: (note: string | null) => void }) {
+function MoveOpenItems({ campaignId, reviewer, onMoved }: { campaignId: string; reviewer: ReviewerProgress; onMoved: (note: string | Held | null) => void }) {
   const refresh = useRefresh(campaignId);
   const [open, setOpen] = useState(false);
   const email = reviewer.email ?? 'Unknown user';
@@ -322,8 +334,14 @@ function MoveOpenItems({ campaignId, reviewer, onMoved }: { campaignId: string; 
       label={`Move open items from ${email}`}
       onCancel={() => setOpen(false)}
       onSubmit={async (to, reason) => {
-        const { moved } = await reassignAll(campaignId, reviewer.userId, to, reason);
+        const result = await reassignAll(campaignId, reviewer.userId, to, reason);
         setOpen(false);
+        if (isHeld(result)) {
+          onMoved(result);
+          await refresh();
+          return;
+        }
+        const { moved } = result;
         // The page can be behind: the count is what the server moved, not what the button said.
         onMoved(moved === 0 ? `${email} had no open items left to move.` : `Moved ${String(moved)} open ${moved === 1 ? 'item' : 'items'} from ${email}.`);
         await refresh();
@@ -336,7 +354,7 @@ const reminderAbout = { started: 'the review starting', due_soon: 'the due date 
 
 function Progress({ detail, canMove }: { detail: CampaignDetail; canMove: boolean }) {
   // Kept here: a reviewer with nothing left drops off the list.
-  const [movedNote, setMovedNote] = useState<string | null>(null);
+  const [movedNote, setMovedNote] = useState<string | Held | null>(null);
   if (detail.reviewers.length === 0 && detail.systems.length === 0) {
     return null;
   }
@@ -346,11 +364,12 @@ function Progress({ detail, canMove }: { detail: CampaignDetail; canMove: boolea
         <h2 id="by-reviewer" className="text-lg font-semibold">
           By reviewer
         </h2>
-        {movedNote && (
+        {typeof movedNote === 'string' && (
           <p role="status" className="mt-2">
             {movedNote}
           </p>
         )}
+        {movedNote !== null && typeof movedNote === 'object' && <HeldNote held={movedNote} />}
         <ul className="mt-2 divide-y divide-slate-200 rounded border border-slate-300 bg-white">
           {detail.reviewers.map((r) => (
             <li key={r.userId} className="p-3">
