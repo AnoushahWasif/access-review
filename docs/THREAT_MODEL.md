@@ -68,11 +68,11 @@ flowchart LR
 | D2 | Hitting GitHub rate limits takes syncs down | TB3 | Respect `Retry-After` and reset headers, cap pages per sync, back off between retries, fail the run cleanly | SR13 |
 | D3 | Flooding job creation (sync spam) | TB1 | One running sync per system (409), Admin-only, rate limit on job-creating endpoints | SR8 |
 | E1 | Reviewing your own access | TB1 | Checked at assignment, reassignment and decision, against the person behind the login. The link is by exact email, or set by another Admin (audited). Campaigns warn about reviewers with no link, but don't block them, so an unlinked login is a remaining risk | SR6 |
-| E3 | One Admin bending a review alone, or making a second account to approve their own requests | TB1 | With `App:RequireApproval` on, a second Admin has to approve, for new Admins and Auditors too. With no second Admin the action is refused, so disabling the others gains nothing | SR21 |
 | E2 | An Admin promoting a user to Admin, or demoting the last Admin | TB1 | Role changes are Admin-only and audited. An Admin can't change their own role. The last active Admin can't be removed | SR7 |
 | E3 | An endpoint added later without authorization | Code | The fallback policy requires sign-in. A test fails if any endpoint lacks an explicit policy | SR6 |
 | E4 | SQL injection reaching DDL or the audit log | TB4 | EF Core parameters, raw SQL only through parameterised `FromSql`. The app role has no DDL and no UPDATE/DELETE on the audit log | SR10, SR11 |
 | E5 | The GitHub App used to change the organisation | TB3 | Read-only permissions, checked by a test on the manifest | SR16 |
+| E6 | One Admin bending a review alone, or making a second account to approve their own requests | TB1 | With `App:RequireApproval` on, a second Admin has to approve, for new Admins and Auditors too. With no second Admin the action is refused, so disabling the others gains nothing | SR21 |
 
 ## Security requirements
 
