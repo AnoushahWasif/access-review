@@ -152,7 +152,7 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Options: a separate log service; a ledger database (Amazon QLDB, now shut down); or S3 Object Lock.
 - Why: a log written in a second system can disagree with the database after a crash. A log in the same transaction can't.
 - No email addresses in the log, because nothing in it can ever be erased ([#52](https://github.com/AnoushahWasif/access-review/issues/52)). Events name people by id, and the audit page looks the email up from `users` or `invitations` when it's read. `AuditLog` refuses data with a field whose name contains "email". Free-text reasons are the reviewer's own words and are kept as typed.
-- Limit, stated plainly: someone with the database owner role could rewrite the whole chain consistently. That's why the evidence pack records the head hash at export time. The pack is read from a `REPEATABLE READ` snapshot without the audit lock; then, holding the lock, the export checks no event about the campaign arrived since the snapshot before writing its own, and reads again if one did (#112). Anchoring the head hash outside the database (S3 Object Lock) is a later step.
+- Limit, stated plainly: someone with the database owner role could rewrite the whole chain consistently. That's why the evidence pack records the head hash at export time. The pack is read from a `REPEATABLE READ` snapshot without the audit lock; then, holding the lock, the export checks no event about the campaign arrived since the snapshot before writing its own, and reads again if one did (#112). Decision 24 saves the head hash outside the database too.
 - Check: chain verification tests, a test that the app role's `UPDATE` is refused, and 50 concurrent writers producing one valid chain. The exact hash input is in [AUDIT_HASH.md](AUDIT_HASH.md), with `scripts/verify_evidence.py` to check a pack offline.
 
 **10. Authorization is declared per endpoint and applied inside the query.**
@@ -254,6 +254,14 @@ Each one records the problem, the options, the choice, what it costs, and how it
 - Cost: approvals run one at a time, under the lock user changes use. A request can go stale and has to be made again.
 - Check: tests try the ways around it (approving your own, disabling the others, promoting a disabled user first), approve and withdraw at the same moment, and change the facts between asking and approving.
 
+**24. The audit head is saved to files outside the database ([#4](https://github.com/AnoushahWasif/access-review/issues/4)).**
+- Problem: whoever owns the database can change an event and recompute every hash after it. The chain then looks fine.
+- Options: write to S3 with Object Lock from the app; send the hash to a timestamping service; or write a small file a day to a folder.
+- Choice: files. One a day, never replaced, and the chain check compares the log with all of them. A folder can be a network share, a mounted bucket or something copied to write-once storage, so the app needs no cloud account or new package.
+- A file that can't be read counts as a problem, not as missing. The worker also compares the last saved hash before writing the next, and logs a critical message if the log no longer has it.
+- Cost: how strong this is depends on who can write to the folder, which the app can't check. Events since the last file aren't covered. Restoring an older backup looks like tampering, because the log really did lose events.
+- Check: a test rewrites the whole log consistently as the database owner. The chain check alone passes, and the comparison fails. CI's stack saves one and reads it back in the browser.
+
 ## Database schema
 
 ```mermaid
@@ -339,7 +347,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /remediations/{id}/done` | the system owner | → `marked_done`. Only a sync can make it `verified` |
 | `PUT /remediations/{id}/owner` | Admin | `{ ownerUserId, reason }` → the new owner, an enabled Admin or member who isn't the person losing the access. Audited as `remediation.reassigned`. 409 once verified ([#103](https://github.com/AnoushahWasif/access-review/issues/103)) |
 | `GET /campaigns/{id}/evidence` | Admin, Auditor | Closed campaigns only → `application/zip` |
-| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | Each event carries `actorEmail`, `targetEmail` when the target is a user or an invitation, and `dataEmails` for the data fields that hold user ids (an owner change's and a reassignment's `from` and `to`, an accepted invitation's `userId`). Looked up when read, never stored in the log |
+| `GET /audit-events` · `GET /audit-events/verify` | Admin, Auditor | `verify` also returns `anchors`: how many saved hashes match, the latest, and any problems. Null if none are kept. Each event carries `actorEmail`, `targetEmail` when the target is a user or an invitation, and `dataEmails` for the data fields that hold user ids (an owner change's and a reassignment's `from` and `to`, an accepted invitation's `userId`). Looked up when read, never stored in the log |
 | `GET /health/live` · `GET /health/ready` | anyone | No details beyond up or down |
 
 Example decision:

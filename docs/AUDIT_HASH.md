@@ -87,4 +87,14 @@ f161c36adc7386e2e8e9157f6dd2623ad61457830219bfb9b01f286ddfab0009
 ## What this does and doesn't prove
 
 - A pack holds only one campaign's events, so `seq` has gaps where other campaigns' events sat. Across a gap, the link can't be checked from the pack alone. Only consecutive events are linked here.
-- A matching chain shows the events weren't edited after they were hashed. It doesn't show the database wasn't rewritten as a whole: someone with the database owner role can recompute every hash. That's why the manifest records the head hash at export time. Comparing that head with a later chain check, or with an anchor kept outside the database (#4), catches a rewrite.
+- A matching chain shows the events weren't edited after they were hashed. It doesn't show the database wasn't rewritten as a whole: someone with the database owner role can recompute every hash. That's why the manifest records the head hash at export time. Comparing that head with a later chain check, or with a hash saved outside the database, catches a rewrite.
+
+## Hashes saved outside the database
+
+With `App:AnchorDirectory` set, the worker saves the log's latest hash once a day (UTC) as `audit-head-YYYY-MM-DD.json`:
+
+```json
+{"seq":4812,"hash":"f161c36adc7386e2e8e9157f6dd2623ad61457830219bfb9b01f286ddfab0009","at":"2026-12-29T00:00:41.120394+00:00"}
+```
+
+"Check the chain" compares the log with every file. By hand, the event with that `seq` must have that `hash`, in the database or in any evidence pack that includes it. If the chain is whole and the hash matches, nothing up to that event has changed since the file was saved.
