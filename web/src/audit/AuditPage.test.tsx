@@ -162,7 +162,7 @@ test('an intact chain says how much was checked and where it ends', async () => 
   fakeApi({
     'GET /auth/me': me({ role: 'auditor' }),
     'GET /audit-events?limit=50': { status: 200, body: [] },
-    'GET /audit-events/verify': { status: 200, body: { valid: true, checked: 120, headSeq: 120, headHash: 'cd'.repeat(32), brokenAt: null } },
+    'GET /audit-events/verify': { status: 200, body: { valid: true, checked: 120, headSeq: 120, headHash: 'cd'.repeat(32), brokenAt: null, anchors: null } },
   });
   const { user } = renderApp('/audit');
 
@@ -176,7 +176,7 @@ test('an empty log is intact with nothing to point at', async () => {
   fakeApi({
     'GET /auth/me': me({ role: 'auditor' }),
     'GET /audit-events?limit=50': { status: 200, body: [] },
-    'GET /audit-events/verify': { status: 200, body: { valid: true, checked: 0, headSeq: null, headHash: '', brokenAt: null } },
+    'GET /audit-events/verify': { status: 200, body: { valid: true, checked: 0, headSeq: null, headHash: '', brokenAt: null, anchors: null } },
   });
   const { user } = renderApp('/audit');
 
@@ -191,7 +191,7 @@ test('a broken chain names the event where it breaks', async () => {
     'GET /audit-events?limit=50': { status: 200, body: [] },
     'GET /audit-events/verify': {
       status: 200,
-      body: { valid: false, checked: 41, headSeq: 120, headHash: 'cd'.repeat(32), brokenAt: { seq: 42, reason: 'hash mismatch' } },
+      body: { valid: false, checked: 41, headSeq: 120, headHash: 'cd'.repeat(32), brokenAt: { seq: 42, reason: 'hash mismatch' }, anchors: { matching: 1, latestSeq: 40, latestAt: '2026-12-29T00:00:00Z', problems: [] } },
     },
   });
   const { user } = renderApp('/audit');
@@ -199,6 +199,63 @@ test('a broken chain names the event where it breaks', async () => {
   await user.click(await screen.findByRole('button', { name: 'Check the chain' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Broken at #42: hash mismatch. Events from there on can’t be trusted as recorded.');
+  expect(screen.queryByText(/^Matches/)).not.toBeInTheDocument();
+});
+
+const intact = { valid: true, checked: 120, headSeq: 120, headHash: 'cd'.repeat(32), brokenAt: null };
+
+async function check(body: object) {
+  fakeApi({
+    'GET /auth/me': me({ role: 'auditor' }),
+    'GET /audit-events?limit=50': { status: 200, body: [] },
+    'GET /audit-events/verify': { status: 200, body },
+  });
+  const { user } = renderApp('/audit');
+  await user.click(await screen.findByRole('button', { name: 'Check the chain' }));
+}
+
+test('says what a chain check alone can’t show when no copies are kept', async () => {
+  await check({ ...intact, anchors: null });
+
+  expect(await screen.findByText(/No copies of the hash are kept outside the database/)).toBeInTheDocument();
+});
+
+test('says how many outside copies match', async () => {
+  const now = new Date().toISOString();
+  await check({ ...intact, anchors: { matching: 3, latestSeq: 118, latestAt: now, problems: [] } });
+  expect(await screen.findByText(/^Matches all 3 copies/)).toHaveTextContent('(#118)');
+  expect(screen.queryByText(/One should be saved every day/)).not.toBeInTheDocument();
+});
+
+test('warns when the latest outside copy is old', async () => {
+  await check({ ...intact, anchors: { matching: 1, latestSeq: 118, latestAt: '2026-01-01T00:00:00Z', problems: [] } });
+
+  expect(await screen.findByText(/^Matches the 1 copy/)).toBeInTheDocument();
+  expect(screen.getByText(/One should be saved every day, and the latest is from 2026-01-01 00:00 UTC/)).toBeInTheDocument();
+});
+
+test('a rewritten log is an alert, and never “intact”', async () => {
+  await check({
+    ...intact,
+    valid: false,
+    anchors: {
+      matching: 0,
+      latestSeq: 118,
+      latestAt: '2026-12-29T00:00:00Z',
+      problems: [
+        { file: 'audit-head-2026-12-27.json', seq: null, reason: 'unreadable' },
+        { file: 'audit-head-2026-12-28.json', seq: 90, reason: 'rewritten' },
+        { file: 'audit-head-2026-12-29.json', seq: 121, reason: 'cut_short' },
+      ],
+    },
+  });
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('audit-head-2026-12-27.json: this copy can’t be read');
+  expect(alert).toHaveTextContent('audit-head-2026-12-28.json: event #90 has a different hash now');
+  expect(alert).toHaveTextContent('audit-head-2026-12-29.json: event #121 is gone from the end of the log');
+  expect(screen.queryByText(/^Intact/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Broken/)).not.toBeInTheDocument();
 });
 
 test('members get no audit log, and no link to it', async () => {
