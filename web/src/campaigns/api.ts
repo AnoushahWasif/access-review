@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import type { Held } from '../approvals/api';
 
 export interface CampaignSummary {
   id: string;
@@ -98,14 +99,14 @@ export const createCampaign = (body: { name: string; systemIds: string[]; dueOn:
 export const activateCampaign = (id: string) => api.post<CampaignSummary>(`/campaigns/${id}/activate`);
 
 export const closeCampaign = (id: string, reason: string | null) =>
-  api.post<{ campaign: CampaignSummary; notReviewed: number; remediations: number }>(`/campaigns/${id}/close`, { reason });
+  api.post<{ campaign: CampaignSummary; notReviewed: number; remediations: number } | Held>(`/campaigns/${id}/close`, { reason });
 
 export const reassignItem = (id: string, itemId: string, reviewerUserId: string, reason: string) =>
-  api.put<CampaignItem>(`/campaigns/${id}/items/${itemId}/reviewer`, { reviewerUserId, reason });
+  api.put<CampaignItem | Held>(`/campaigns/${id}/items/${itemId}/reviewer`, { reviewerUserId, reason });
 
 /** Moves all of one reviewer’s open items, or none of them. */
 export const reassignAll = (id: string, fromUserId: string, reviewerUserId: string, reason: string) =>
-  api.post<{ moved: number }>(`/campaigns/${id}/reassign`, { fromUserId, reviewerUserId, reason });
+  api.post<{ moved: number } | Held>(`/campaigns/${id}/reassign`, { fromUserId, reviewerUserId, reason });
 
 export const evidenceUrl = (id: string) => `/api/v1/campaigns/${id}/evidence`;
 

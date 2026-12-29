@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
+import { approvalsKey, isHeld, type Held } from '../approvals/api';
+import { HeldNote } from '../approvals/HeldNote';
 import { useMe } from '../auth/session';
 import { hintText } from '../reviews/api';
 import { canChange } from '../shell/RequireRole';
@@ -162,13 +164,24 @@ function ItemRow({ item, reviewer }: { item: CampaignItem; reviewer: string }) {
 
 function Reassign({ campaignId, item }: { campaignId: string; item: CampaignItem }) {
   const queryClient = useQueryClient();
+  const [held, setHeld] = useState<Held | null>(null);
   const [open, setOpen] = useState(false);
 
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className="mt-2 min-h-11 text-blue-800 underline">
-        Reassign
-      </button>
+      <>
+        {held && <HeldNote held={held} />}
+        <button
+          type="button"
+          onClick={() => {
+            setHeld(null);
+            setOpen(true);
+          }}
+          className="mt-2 min-h-11 text-blue-800 underline"
+        >
+          Reassign
+        </button>
+      </>
     );
   }
   return (
@@ -177,8 +190,13 @@ function Reassign({ campaignId, item }: { campaignId: string; item: CampaignItem
       action="Reassign"
       onCancel={() => setOpen(false)}
       onSubmit={async (to, reason) => {
-        await reassignItem(campaignId, item.id, to, reason);
+        const result = await reassignItem(campaignId, item.id, to, reason);
         setOpen(false);
+        if (isHeld(result)) {
+          setHeld(result);
+          await queryClient.invalidateQueries({ queryKey: approvalsKey });
+          return;
+        }
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['campaign-items', campaignId] }),
           queryClient.invalidateQueries({ queryKey: campaignKey(campaignId) }),

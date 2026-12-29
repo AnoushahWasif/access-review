@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { problemText } from '../api/problem';
+import { approvalsKey, isHeld, type Held } from '../approvals/api';
+import { HeldNote } from '../approvals/HeldNote';
 import { useMe } from '../auth/session';
 import { formatTime } from '../format';
 import { PersonForm, type PersonChoice } from '../people/PersonForm';
@@ -19,6 +21,7 @@ import {
   type PendingInvitation,
   type User,
 } from './api';
+import { OneTimeLink } from './OneTimeLink';
 
 const roles = Object.keys(roleLabel) as User['role'][];
 
@@ -29,11 +32,20 @@ export function UsersPage() {
   const queryClient = useQueryClient();
   const { data: users, isPending, isError } = useQuery({ queryKey: usersKey, queryFn: fetchUsers });
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
 
   const change = useMutation({
     mutationFn: ({ user, ...edit }: { user: User; role?: User['role']; disabled?: boolean }) => changeUser(user.id, edit),
-    onMutate: () => setNotice(null),
+    onMutate: () => {
+      setNotice(null);
+      setHeld(null);
+    },
     onSuccess: async (updated, { user, role, disabled }) => {
+      if (isHeld(updated)) {
+        setHeld(updated);
+        await queryClient.invalidateQueries({ queryKey: approvalsKey });
+        return;
+      }
       setNotice({
         kind: 'done',
         text:
@@ -103,6 +115,7 @@ export function UsersPage() {
           {notice.text}
         </p>
       )}
+      {held && <HeldNote held={held} />}
       {resetIssued && (
         <div className="mt-4">
           <OneTimeLink key={resetIssued.link} label="Authenticator reset link" issued={resetIssued}>
@@ -367,6 +380,7 @@ function InviteForm() {
   const [role, setRole] = useState<User['role']>('member');
   const [problem, setProblem] = useState<string | null>(null);
   const [issued, setIssued] = useState<(InvitationLink & { email: string }) | null>(null);
+  const [held, setHeld] = useState<Held | null>(null);
 
   const queryClient = useQueryClient();
   const invite = useMutation({
@@ -374,11 +388,17 @@ function InviteForm() {
     onMutate: () => {
       setProblem(null);
       setIssued(null);
+      setHeld(null);
     },
     // The account only exists once the link is accepted; until then it's a pending invitation.
     onSuccess: async (link, sent) => {
-      setIssued({ ...link, email: sent.email });
       setEmail('');
+      if (isHeld(link)) {
+        setHeld(link);
+        await queryClient.invalidateQueries({ queryKey: approvalsKey });
+        return;
+      }
+      setIssued({ ...link, email: sent.email });
       await queryClient.invalidateQueries({ queryKey: invitationsKey });
     },
     onError: (error) => setProblem(problemText(error)),
@@ -436,39 +456,12 @@ function InviteForm() {
         {invite.isPending ? 'Making the link…' : 'Make an invitation link'}
       </button>
 
+      {held && <HeldNote held={held} />}
       {issued && (
         <OneTimeLink key={issued.link} label="Invitation link" issued={issued}>
           Send this link to {issued.email}. It works once, until {formatTime(issued.expiresAt)}, and isn’t shown again: only its hash is kept.
         </OneTimeLink>
       )}
     </form>
-  );
-}
-
-function OneTimeLink({ label, issued, children }: { label: string; issued: InvitationLink; children: ReactNode }) {
-  const linkId = useId();
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(issued.link);
-      setCopied(true);
-    } catch {
-      // No clipboard permission: the link is in a field they can select and copy by hand.
-      setCopied(false);
-    }
-  }
-
-  return (
-    <div role="status" className="space-y-2 rounded border border-green-700 bg-green-50 p-3">
-      <p>{children}</p>
-      <label htmlFor={linkId} className="block text-sm font-medium">
-        {label}
-      </label>
-      <input id={linkId} readOnly value={issued.link} onFocus={(e) => e.target.select()} className="block w-full rounded border border-slate-500 p-2 font-mono text-sm" />
-      <button type="button" onClick={() => void copy()} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
-        {copied ? 'Copied' : 'Copy link'}
-      </button>
-    </div>
   );
 }

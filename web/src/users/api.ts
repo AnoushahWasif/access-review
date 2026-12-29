@@ -1,4 +1,5 @@
 import { api } from '../api/client';
+import type { Held } from '../approvals/api';
 import type { PersonChoice } from '../people/PersonForm';
 
 export interface User {
@@ -20,7 +21,7 @@ export const fetchUsers = () => api.get<User[]>('/users');
 
 export const roleLabel: Record<User['role'], string> = { admin: 'Admin', auditor: 'Auditor', member: 'Member' };
 
-export const changeUser = (id: string, change: { role?: User['role']; disabled?: boolean }) => api.patch<User>(`/users/${id}`, change);
+export const changeUser = (id: string, change: { role?: User['role']; disabled?: boolean }) => api.patch<User | Held>(`/users/${id}`, change);
 
 export const setPerson = (id: string, choice: PersonChoice) => api.put<{ user: User; ownItems: number }>(`/users/${id}/person`, choice);
 
@@ -29,7 +30,7 @@ export interface InvitationLink {
   expiresAt: string;
 }
 
-export const inviteUser = (invite: { email: string; role: User['role'] }) => api.post<InvitationLink>('/invitations', invite);
+export const inviteUser = (invite: { email: string; role: User['role'] }) => api.post<InvitationLink | Held>('/invitations', invite);
 
 export const resetAuthenticator = (id: string) => api.post<InvitationLink>(`/users/${id}/totp-reset`);
 
