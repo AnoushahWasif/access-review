@@ -25,6 +25,7 @@ internal static class UserEndpoints
         users.MapPatch("/{id:guid}", ChangeAsync);
         users.MapPost("/{id:guid}/totp-reset", ResetTotpAsync);
         users.MapPut("/{id:guid}/person", SetPersonAsync);
+        users.MapPost("/{id:guid}/sso-unlink", UnlinkSsoAsync);
         return users;
     }
 
@@ -165,12 +166,55 @@ internal static class UserEndpoints
         return Results.Ok(new InvitationLink(issued.Link, issued.ExpiresAt));
     }
 
+    /// <summary>
+    /// For someone whose company account changed (#5). Their password works again, and they can link the new one.
+    /// </summary>
+    private static async Task<IResult> UnlinkSsoAsync(
+        Guid id, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users, AuditLog audit,
+        CancellationToken cancellationToken)
+    {
+        var actorId = Guid.Parse(users.GetUserId(principal)!);
+        if (id == actorId)
+        {
+            return Conflict("You can't unlink your own company account", "Ask another admin.");
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (await LockAndCheckActorAsync(db, actorId, cancellationToken) is { } refused)
+        {
+            return refused;
+        }
+        var user = await users.FindByIdAsync(id.ToString());
+        if (user is null)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "No such user");
+        }
+        if (await users.GetLoginsAsync(user) is not [var login])
+        {
+            return Conflict("This user has no linked company account", "Reload the page.");
+        }
+        var removed = await users.RemoveLoginAsync(user, login.LoginProvider, login.ProviderKey);
+        // The new stamp ends their sessions, which came from the company account.
+        if (!removed.Succeeded || !(await users.UpdateSecurityStampAsync(user)).Succeeded)
+        {
+            return Conflict("The user changed while you were unlinking them", "Reload and try again.");
+        }
+        await audit.WriteAsync(actorId, "user.sso_unlinked", "user", id, new { Issuer = login.LoginProvider }, cancellationToken);
+        var view = await ViewAsync(db, id, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return Results.Ok(view);
+    }
+
+    /// <summary>One change to a login at a time, until the transaction ends.</summary>
+    internal static Task LockUserChangesAsync(AppDbContext db, CancellationToken cancellationToken) =>
+        db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215315)", cancellationToken);
+
     /// <summary>Takes the user-changes lock, then refuses an actor who is no longer an active admin.</summary>
     internal static async Task<IResult?> LockAndCheckActorAsync(
         AppDbContext db, Guid actorId, CancellationToken cancellationToken)
     {
         // Two admins disabling each other at the same moment would otherwise both succeed.
-        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215315)", cancellationToken);
+        await LockUserChangesAsync(db, cancellationToken);
 
         // The session's role claim can be up to a minute old; the database says what's true now.
         var actor = await db.Users.AsNoTracking().SingleAsync(u => u.Id == actorId, cancellationToken);
@@ -186,7 +230,7 @@ internal static class UserEndpoints
         users.AsNoTracking().Select(u => new UserView(
             u.Id, u.Email!, u.Role, u.TwoFactorEnabled, u.DisabledAt, u.CreatedAt,
             db.People.Where(p => p.UserId == u.Id).Select(p => new UserPerson(p.EmployeeId, p.DisplayName)).FirstOrDefault(),
-            u.NoPerson));
+            u.NoPerson, db.UserLogins.Any(l => l.UserId == u.Id)));
 
     internal static IResult Conflict(string title, string detail) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, title: title, detail: detail);
@@ -194,7 +238,7 @@ internal static class UserEndpoints
 
 internal sealed record UserView(
     Guid Id, string Email, string Role, bool TotpEnabled, DateTimeOffset? DisabledAt, DateTimeOffset CreatedAt,
-    UserPerson? Person, bool NoPerson);
+    UserPerson? Person, bool NoPerson, bool SsoLinked);
 
 internal sealed record UserPerson(string EmployeeId, string Name);
 
