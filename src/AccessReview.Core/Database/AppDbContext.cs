@@ -1,4 +1,5 @@
 using AccessReview.Core.Accounts;
+using AccessReview.Core.Approvals;
 using AccessReview.Core.Audit;
 using AccessReview.Core.Campaigns;
 using AccessReview.Core.Jobs;
@@ -51,6 +52,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Remediation> Remediations => Set<Remediation>();
 
     public DbSet<Reminder> Reminders => Set<Reminder>();
+
+    public DbSet<Approval> Approvals => Set<Approval>();
 
     /// <summary>The one place the provider and naming convention are set, for the app and for tests.</summary>
     public static void Configure(DbContextOptionsBuilder options, string? connectionString)
@@ -137,6 +140,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             reminder.ToTable("reminders");
             // Saved together with the job that sends it, which has to go in first.
             reminder.HasOne<Job>().WithMany().HasForeignKey(r => r.JobId);
+        });
+        builder.Entity<Approval>(approval =>
+        {
+            approval.ToTable("approvals");
+            approval.Property(a => a.Details).HasColumnType("jsonb");
         });
         builder.Entity<Upload>(upload =>
         {

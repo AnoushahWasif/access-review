@@ -35,6 +35,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         ["jobs"] = "INSERT,SELECT,UPDATE",
         ["uploads"] = "INSERT,SELECT,UPDATE",
         ["reminders"] = "DELETE,INSERT,SELECT,UPDATE",
+        ["approvals"] = "INSERT,SELECT,UPDATE",
     };
 
     [Fact]
@@ -287,7 +288,7 @@ public sealed class SchemaTests(PostgresFixture postgres)
         var first = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
         var second = await MigrationRunner.ApplyAsync(migrator, MigrationScripts.Embedded(), ct);
 
-        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql 0005_audit_events.sql 0006_jobs.sql 0007_uploads.sql 0008_campaign_snapshot.sql 0009_totp_reset.sql 0010_one_system_per_installation.sql 0011_users_no_person.sql 0012_reminders.sql", string.Join(' ', first.Select(m => m.FileName)));
+        Assert.Equal("0001_initial.sql 0002_identity.sql 0003_data_protection_keys.sql 0004_invitations.sql 0005_audit_events.sql 0006_jobs.sql 0007_uploads.sql 0008_campaign_snapshot.sql 0009_totp_reset.sql 0010_one_system_per_installation.sql 0011_users_no_person.sql 0012_reminders.sql 0013_approvals.sql", string.Join(' ', first.Select(m => m.FileName)));
         Assert.Empty(second);
     }
 }
