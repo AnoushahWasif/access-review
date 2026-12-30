@@ -76,9 +76,19 @@ export function UsersPage() {
 
   const unlink = useMutation({
     mutationFn: (user: User) => unlinkCompanyAccount(user.id),
-    onMutate: () => setNotice(null),
-    onSuccess: async (user) => {
-      setNotice({ kind: 'done', text: `${user.email}’s company account is unlinked. They sign in with their password again, and can link a new one.` });
+    onMutate: () => {
+      setNotice(null);
+      setResetIssued(null);
+    },
+    onSuccess: async ({ user, setupLink }) => {
+      setNotice({
+        kind: 'done',
+        text: `${user.email}’s company account is unlinked. ${setupLink ? 'They have no password, so they can’t sign in until they set one.' : 'They sign in with their password again, and can link a new one.'}`,
+      });
+      if (setupLink) {
+        setResetIssued({ ...setupLink, user });
+        await queryClient.invalidateQueries({ queryKey: invitationsKey });
+      }
       await queryClient.invalidateQueries({ queryKey: usersKey });
     },
     onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
@@ -127,7 +137,15 @@ export function UsersPage() {
         </p>
       )}
       {held && <HeldNote held={held} />}
-      {resetIssued && (
+      {resetIssued && !resetIssued.user.hasPassword && (
+        <div className="mt-4">
+          <OneTimeLink key={resetIssued.link} label="Set-up link" issued={resetIssued}>
+            Send {resetIssued.user.email} this link to set a password and an authenticator app. It works once, until{' '}
+            {formatTime(resetIssued.expiresAt)}, and isn’t shown again. Whoever opens it can set the password, so send it to them only.
+          </OneTimeLink>
+        </div>
+      )}
+      {resetIssued?.user.hasPassword && (
         <div className="mt-4">
           <OneTimeLink key={resetIssued.link} label="Authenticator reset link" issued={resetIssued}>
             {resetIssued.user.email}’s authenticator app and recovery codes no longer work, and they’ve been signed out. Send them this link: it
@@ -183,8 +201,8 @@ function UserRow({
   const disabled = user.disabledAt !== null;
   const [confirming, setConfirming] = useState(false);
   const [settingPerson, setSettingPerson] = useState(false);
-  // A disabled account can't use a reset link, and one without an app has nothing to reset.
-  const canReset = user.totpEnabled && !disabled;
+  // A disabled account can't use a reset link, and one with a password but no app has nothing to reset.
+  const canReset = (user.totpEnabled || !user.hasPassword) && !disabled;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
       <div className="min-w-0 flex-1 basis-56">
@@ -195,6 +213,7 @@ function UserRow({
         <p className="text-sm text-slate-700">
           {user.totpEnabled ? 'Authenticator app on' : 'No authenticator app'}
           {user.ssoLinked && ' · Signs in with a company account'}
+          {!user.hasPassword && ' · No password'}
           {disabled && ` · Disabled ${formatTime(user.disabledAt)}`}
         </p>
         <p className="text-sm text-slate-700">
@@ -273,16 +292,18 @@ function UserRow({
           type="button"
           disabled={isMe || busy}
           onClick={() => setConfirming(true)}
-          aria-label={`Reset authenticator for ${user.email}`}
+          aria-label={user.hasPassword ? `Reset authenticator for ${user.email}` : `Set-up link for ${user.email}`}
           className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
         >
-          Reset authenticator
+          {user.hasPassword ? 'Reset authenticator' : 'Set-up link'}
         </button>
       )}
       {canReset && confirming && (
-        <div role="group" aria-label={`Confirm authenticator reset for ${user.email}`} className="basis-full rounded border border-amber-600 bg-amber-50 p-3">
+        <div role="group" aria-label={user.hasPassword ? `Confirm authenticator reset for ${user.email}` : `Confirm a set-up link for ${user.email}`} className="basis-full rounded border border-amber-600 bg-amber-50 p-3">
           <p>
-            Their app and recovery codes stop working now, and they’re signed out everywhere. You get a link to send them so they can set up a new app.
+            {user.hasPassword
+              ? 'Their app and recovery codes stop working now, and they’re signed out everywhere. You get a link to send them so they can set up a new app.'
+              : 'They’re signed out everywhere now. You get a link to send them so they can set a password and an authenticator app, which an Admin needs.'}
           </p>
           <div className="mt-2 flex gap-2">
             <button
@@ -294,7 +315,7 @@ function UserRow({
               }}
               className="min-h-11 rounded bg-blue-800 px-3 font-medium text-white disabled:opacity-60"
             >
-              Reset now
+              {user.hasPassword ? 'Reset now' : 'Make the link'}
             </button>
             <button type="button" onClick={() => setConfirming(false)} className="min-h-11 rounded border border-slate-500 px-3 hover:bg-white">
               Cancel

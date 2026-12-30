@@ -8,8 +8,10 @@ export interface InvitationPreview {
   totpUri: string;
   /** The server's sealed copy of the secret, handed back on accept. */
   enrolment: string;
-  /** A link from an authenticator reset: the account exists, so it asks for the current password. */
+  /** A link from an authenticator reset: the account exists. */
   reset: boolean;
+  /** False when the account has a password, which the link then asks for. */
+  setsPassword: boolean;
 }
 
 export interface Acceptance {

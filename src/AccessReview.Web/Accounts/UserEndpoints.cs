@@ -168,10 +168,11 @@ internal static class UserEndpoints
 
     /// <summary>
     /// For someone whose company account changed (#5). Their password works again, and they can link the new one.
+    /// Someone who joined without a password gets a link to set one, or they'd have no way in (#241).
     /// </summary>
     private static async Task<IResult> UnlinkSsoAsync(
-        Guid id, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users, AuditLog audit,
-        CancellationToken cancellationToken)
+        Guid id, ClaimsPrincipal principal, AppDbContext db, UserManager<AppUser> users, TotpResetService resets,
+        AuditLog audit, CancellationToken cancellationToken)
     {
         var actorId = Guid.Parse(users.GetUserId(principal)!);
         if (id == actorId)
@@ -199,10 +200,19 @@ internal static class UserEndpoints
         {
             return Conflict("The user changed while you were unlinking them", "Reload and try again.");
         }
+        IssuedLink? issued = null;
+        if (!await users.HasPasswordAsync(user))
+        {
+            issued = await resets.ResetAsync(user, actorId, cancellationToken);
+            if (issued is null)
+            {
+                return Conflict("The user changed while you were unlinking them", "Reload and try again.");
+            }
+        }
         await audit.WriteAsync(actorId, "user.sso_unlinked", "user", id, new { Issuer = login.LoginProvider }, cancellationToken);
         var view = await ViewAsync(db, id, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
-        return Results.Ok(view);
+        return Results.Ok(new SsoUnlinked(view, issued is null ? null : new InvitationLink(issued.Link, issued.ExpiresAt)));
     }
 
     /// <summary>One change to a login at a time, until the transaction ends.</summary>
@@ -230,7 +240,7 @@ internal static class UserEndpoints
         users.AsNoTracking().Select(u => new UserView(
             u.Id, u.Email!, u.Role, u.TwoFactorEnabled, u.DisabledAt, u.CreatedAt,
             db.People.Where(p => p.UserId == u.Id).Select(p => new UserPerson(p.EmployeeId, p.DisplayName)).FirstOrDefault(),
-            u.NoPerson, db.UserLogins.Any(l => l.UserId == u.Id)));
+            u.NoPerson, db.UserLogins.Any(l => l.UserId == u.Id), u.PasswordHash != null));
 
     internal static IResult Conflict(string title, string detail) =>
         Results.Problem(statusCode: StatusCodes.Status409Conflict, title: title, detail: detail);
@@ -238,7 +248,10 @@ internal static class UserEndpoints
 
 internal sealed record UserView(
     Guid Id, string Email, string Role, bool TotpEnabled, DateTimeOffset? DisabledAt, DateTimeOffset CreatedAt,
-    UserPerson? Person, bool NoPerson, bool SsoLinked);
+    UserPerson? Person, bool NoPerson, bool SsoLinked, bool HasPassword);
+
+/// <param name="SetupLink">Shown once. Null for someone who has a password to go back to.</param>
+internal sealed record SsoUnlinked(UserView User, InvitationLink? SetupLink);
 
 internal sealed record UserPerson(string EmployeeId, string Name);
 

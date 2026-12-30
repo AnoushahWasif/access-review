@@ -72,7 +72,7 @@ internal static partial class SsoEndpoints
         && (!user.TwoFactorEnabled || await users.VerifyTwoFactorTokenAsync(
             user, TokenOptions.DefaultAuthenticatorProvider, AuthEndpoints.Digits(request.Code!)));
 
-    private static async Task<IResult> AddressAsync(
+    internal static async Task<IResult> AddressAsync(
         HttpContext context, AuthenticationProperties properties, ILoggerFactory loggers)
     {
         try
@@ -92,7 +92,7 @@ internal static partial class SsoEndpoints
         return Results.Ok(new SsoAddress(address));
     }
 
-    private static IResult Off() => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Company sign-in isn't set up");
+    internal static IResult Off() => Results.Problem(statusCode: StatusCodes.Status404NotFound, title: "Company sign-in isn't set up");
 
     private static IResult Invalid(string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { ["password"] = [message] });

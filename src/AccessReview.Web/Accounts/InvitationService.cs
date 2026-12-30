@@ -32,7 +32,7 @@ internal sealed class InvitationService(
         IssueAsync(email, role, createdBy, lifetime, resetUserId: null, cancellationToken);
 
     /// <summary>
-    /// A link that enrols a new authenticator for an existing account (#184). Any earlier reset
+    /// A link that enrols a new authenticator for an existing account (#184), and sets a password if it has none. Any earlier reset
     /// link for the same user stops working. Run inside a transaction.
     /// </summary>
     public async Task<IssuedLink> IssueResetAsync(AppUser user, Guid? createdBy, CancellationToken cancellationToken)
@@ -82,6 +82,14 @@ internal sealed class InvitationService(
         var now = time.GetUtcNow();
         return await db.Invitations.AsNoTracking()
             .SingleOrDefaultAsync(i => i.TokenHash == hash && i.UsedAt == null && i.ExpiresAt > now, cancellationToken);
+    }
+
+    /// <summary>The same check for someone who showed the token before their trip to the identity provider.</summary>
+    public async Task<Invitation?> FindUsableAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var now = time.GetUtcNow();
+        return await db.Invitations.AsNoTracking()
+            .SingleOrDefaultAsync(i => i.Id == id && i.UsedAt == null && i.ExpiresAt > now, cancellationToken);
     }
 
     public async Task<List<PendingInvitation>> PendingAsync(CancellationToken cancellationToken)

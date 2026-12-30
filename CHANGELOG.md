@@ -14,6 +14,7 @@
 - With `App:RequireApproval` on, closing a campaign with open items, moving items to another reviewer, and making someone an Admin or Auditor wait until a second Admin approves them on the new Approvals page. Off by default. The audit log and the evidence pack name both Admins (#3).
 - The worker can save the audit log's latest hash to a folder once a day (`App:AnchorDirectory`), and the chain check compares the log with every saved one. That catches the database's owner rewriting the whole log or cutting its end off, which the chain alone can't show (#4).
 - People can sign in through the company's identity provider, with any that speaks OpenID Connect. Off until the `Sso` settings are there. Each person links their company account once on their account page, and their password then stops signing them in. An authenticator code is still asked for. An Admin can unlink someone on the Users page (#5).
+- Someone invited as a Member or Auditor can join with their company account, without choosing a password. If they need one later, an Admin sends them a set-up link from the Users page (#241).
 
 ### Changed
 - The web app is built with Vite 8, which needs Node 22.22.2 or later. The oldest browsers it is built for are now Chrome and Edge 111, Firefox 114 and Safari 16.4 (#129).
