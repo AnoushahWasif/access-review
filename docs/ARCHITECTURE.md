@@ -303,6 +303,18 @@ erDiagram
 
 All timestamps are `timestamptz` in UTC. All text from imports is length-capped on the way in.
 
+**25. Company sign-in is linked from inside a session, never matched by email ([#5](https://github.com/AnoushahWasif/access-review/issues/5)).**
+- Problem: people should be able to sign in through the company's identity provider, so that someone removed there loses access here.
+- Options for finding the right login: match the email the provider sends, let an Admin type in an identifier, or have the person link it themselves while signed in.
+- Choice: the third. At some providers a person can edit their own email, so matching on it would let one person walk into another's login. The app asks the provider only for `openid` and stores its issuer and its id for the person.
+- Linking asks for the password, and a code from anyone with an authenticator app. An open session alone isn't enough to attach someone else's company account.
+- Once linked, the password no longer signs that person in. Otherwise removing them at the provider would change nothing.
+- An authenticator code is still asked for. Providers don't reliably say whether they asked for a second factor, and Admins must have one.
+- Any OpenID Connect provider works, through ASP.NET Core's own handler: authorization code with PKCE and a client secret read from a file. The return address comes from `App:PublicUrl`.
+- The two cookies for the trip are `SameSite=Lax`, because the browser comes back from another site. The session cookie stays `Strict`.
+- Cost: each person has to link once, and someone new still sets a password first. An open session outlives removal at the provider, by 8 hours at most.
+- Check: tests play the provider and get each part of the token wrong in turn, open the callback in another browser, and present the right email with the wrong identity.
+
 ## API contract (v1)
 
 Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with a `traceId` and no stack traces. The OpenAPI document is generated from the code at `/openapi/v1.json` (Admin only outside development).
@@ -310,6 +322,9 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | Method and path | Who | Notes |
 |-----------------|-----|-------|
 | `POST /auth/login` | anyone | Email + password. Then `POST /auth/totp` when TOTP is on. Lockout after 5 failures for 15 minutes. The same error for an unknown email and a wrong password |
+| `GET /auth/methods` | anyone | `sso`: the name for the company sign-in button, or null when it's off |
+| `POST /auth/sso/start` | anyone | `{ next? }` → `{ url }`, the provider's address for the browser to go to. 404 when off, 502 if the provider can't be reached. The provider sends people back to `/signin-oidc`, which redirects to the sign-in page with the outcome |
+| `POST /auth/sso/link` | signed in | `{ password, code? }` → `{ url }`, to link your company account. Wrong ones count towards lockout. 409 if one is linked already |
 | `POST /auth/logout` · `GET /auth/me` | signed in | `me` returns id, email, role and the anti-forgery token |
 | `POST /invitations` | Admin | `{ email, role }` → 201 `{ link, expiresAt }`, shown once. 409 if the email has an account. The link is `{PublicUrl}/accept#token=...` |
 | `GET /auth/recovery-codes` | signed in | How many of your recovery codes are left. Never the codes |
@@ -320,6 +335,7 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /invitations/accept` | anyone with a token | `{ token, password, enrolment?, code? }` → 201. Claims the token, creates the user and enrols TOTP in one transaction, and returns 10 recovery codes if it enrolled an app. Any failure leaves the link usable |
 | `GET /users` · `PATCH /users/{id}` | Admin | Change role or disable. An Admin can't change their own role or disable themselves |
 | `PUT /users/{id}/person` | Admin | `{ employeeId }` links the login to that person, `{ noPerson: true }` says it has none, and email matching then leaves it alone. Not your own login. 409 if the person already has another login. Returns how many open items are now about the reviewer's own access |
+| `POST /users/{id}/sso-unlink` | another Admin | Removes the link and ends their sessions. Their password works again |
 | `POST /people/import` | Admin | multipart `people.csv` (≤ 5 MB, ≤ 50,000 rows) → 202 + job id |
 | `GET /people` | Admin, Auditor | Paged, with filters |
 | `GET /systems` · `POST /systems` | Admin (read: Auditor too) | |
@@ -374,9 +390,10 @@ ETag: "a1b2c4"
 - Settings come from `appsettings.json`, overridden by environment variables. `.env.example` lists every name with fake values.
 - Secrets in development: `dotnet user-secrets` (kept outside the repo). In containers: environment variables or mounted files.
 - The GitHub App private key is read from a file path (`GitHub__PrivateKeyPath`), never logged, never sent to the browser.
+- The identity provider's client secret is read from a file (`Sso__ClientSecretPath`). With no `Sso` settings, company sign-in is off.
 - The mail password is read from a file too (`Mail__PasswordPath`). With no `Mail__Host`, the worker sends no email.
 - Two connection strings: `ConnectionStrings__App` (web, worker) and `ConnectionStrings__Migrator` (migrate only).
-- Settings are validated at startup, and the app refuses to start with any of: a missing connection string, a non-HTTPS public URL outside development, a GitHub key file that's readable but not a valid RSA key, or half-finished mail settings.
+- Settings are validated at startup, and the app refuses to start with any of: a missing connection string, a non-HTTPS public URL outside development, a GitHub key file that's readable but not a valid RSA key, or half-finished mail or company sign-in settings.
 
 ## Logs and health
 

@@ -52,6 +52,7 @@ flowchart LR
 | S3 | A reused or forwarded invitation link | TB1 | Single use, 72 hours, hashed at rest, bound to the invited email | SR4 |
 | S4 | First-visitor-becomes-admin on a fresh install | Setup | No web setup. `bootstrap-admin` from the command line, only when there are no users | SR5 |
 | S5 | A TOTP reset link taken over by someone else, or an Admin resetting a colleague to get in as them | TB1 | The link alone enrols nothing: it also needs the account's password. Single use, 24 hours, audited with the Admin who reset it. A newer reset revokes the older link | SR19 |
+| S6 | Getting into someone's login through company sign-in: by claiming their email at the provider, forging or replaying its answer, or linking your own account from a browser they left open | TB1 | Identities are matched on the provider and its id for the person, never on email. The token's signature, issuer, audience, nonce and expiry are checked, with PKCE, and only the browser that started can finish. Linking needs the password and a code. **Residual:** whoever controls the provider can sign in as any linked user who has no authenticator app | SR23 |
 | T1 | Changing decisions after close | TB4 | Service check plus a database trigger, and all changes logged | SR10 |
 | T2 | Rewriting history in the audit log | TB4 | Hash chain, app role without UPDATE or DELETE, head hash in every evidence export. With `App:AnchorDirectory` set, the head hash is also saved outside the database each day and compared by the chain check. **Residual:** events since the last saved hash, and anyone who can also write to that folder | SR11, SR22 |
 | T3 | Cross-site request forgery: a page on another site makes the browser submit a decision | TB1 | `SameSite=Strict` and an anti-forgery header required on every unsafe method | SR3 |
@@ -102,6 +103,7 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 | SR20 | Reminder emails hold no review details. Mail is sent only to a server that offers STARTTLS, unless plaintext is allowed for a local mail catcher, and never plaintext with a password. The password is read from a file (#6) |
 | SR21 | With `App:RequireApproval` on (#3), these need a second active Admin: closing with open items, any reassignment of items, inviting an Admin or Auditor, and a role change or re-enable that gives more access as one. Nobody approves their own request, which the database checks too. Every check runs again on approval. Requests expire after 7 days. The setting can't be changed in the app |
 | SR22 | With `App:AnchorDirectory` set (#4), the worker saves the audit head once a day (UTC) and never replaces a saved one. The chain check fails if any saved hash is missing from the log or can't be read. The web app only reads the folder |
+| SR23 | Company sign-in (#5): matched by issuer and subject only. Linking needs the password and, with TOTP on, a current code, and is dropped if the account changed meanwhile. A linked login can't use its password. TOTP is still asked for. Disabled and locked users stay out. Only another Admin can unlink. Linking and unlinking are audited. The client secret is read from a file |
 
 ## Known limits
 
@@ -112,4 +114,4 @@ Each one has at least one automated test. The test names go in `TESTING.md` as t
 - **Read-only means slower removal.** A leaver's access stays until a human removes it. The app shows it as overdue, but can't fix it.
 - **The data is only as good as the exports.** If the HR export says someone is active when they've left, the leaver hint won't fire.
 - **A fake reminder looks like a real one.** Anyone can send an email that says "you have access to review" with their own link. The app can't stop that: SPF, DKIM and DMARC on the sending domain help, and so does reaching the app from a bookmark.
-- **No SSO in v1.** Local passwords with TOTP. SSO would hand sign-in security to the company's identity provider, which is better.
+- **Company sign-in only protects the logins that use it.** It's off until configured, and each person has to link their account. Until then their password works, even after they're removed at the provider, so disable leavers here too. Someone already signed in stays in for up to 8 hours. Taking the `Sso` settings away brings every password back.

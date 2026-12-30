@@ -68,6 +68,7 @@ A feature is done when its checks pass in CI. Story ids are from [REQUIREMENTS.m
 | R3, SR14 | Evidence ZIP: manifest hashes match the files. A login `=HYPERLINK("x")` is exported as `'=HYPERLINK("x")`. Reviewer pace shows 30 decisions in one minute for a seeded reviewer who made them that fast |
 | R4, SR11 | Editing, deleting or reordering any event is detected at that event. 50 concurrent writers produce a valid chain. The app role's `UPDATE` on `audit_events` is refused |
 | SR22 | The database owner rewrites every hash consistently, or cuts off the end: the chain check alone passes, and the comparison with the saved hashes fails. Damaged files are reported. In CI the worker saves one and the browser test reads it back |
+| SR23 | Against a stand-in provider: a token with the wrong signature, issuer, audience, nonce or expiry, a callback opened in another browser or used twice, the right email with an identity nobody linked, and disabled or locked users all stay out. A linked user's password stops working, and works again after an Admin unlinks them |
 | SR1 | 5 wrong passwords → locked. The response body is the same for unknown email, wrong password and locked account |
 | SR3 | Missing anti-forgery header → 400. Cookie flags as specified |
 | SR7 | A disabled user's existing session gets 401 within the 1-minute stamp check (test sets the interval to zero) |

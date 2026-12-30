@@ -120,7 +120,8 @@ From CI, 17 Dec 2026 (details and commits in [docs/TESTING.md](docs/TESTING.md#r
 - **Reminder emails** need a mail server that offers STARTTLS (usually port 587). Without one, reminders are on screen only.
 - **Two-person approval is off until you turn it on** with `App__RequireApproval`, because it needs two Admins. It stops one Admin acting alone, not two who agree to cheat.
 - **Copies of the audit log's hash are only as safe as the folder they're in.** The worker saves one a day outside the database, so a full rewrite of the log shows up. The local stack keeps them on the same machine, which proves nothing against someone who controls that machine. Copying them to write-once storage is up to whoever runs it ([#4](https://github.com/AnoushahWasif/access-review/issues/4)).
-- **Not built:** single sign-on with the company's identity provider and passkeys ([#5](https://github.com/AnoushahWasif/access-review/issues/5), [#7](https://github.com/AnoushahWasif/access-review/issues/7)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
+- **Company sign-in** has only been tested against a stand-in provider, not Entra ID, Google or Okta. Each person links their account once, and someone new still sets a password first ([#5](https://github.com/AnoushahWasif/access-review/issues/5)).
+- **Not built:** passkeys ([#7](https://github.com/AnoushahWasif/access-review/issues/7)). Smaller follow-ups are in the [open issues](https://github.com/AnoushahWasif/access-review/issues).
 - **Testing and deployment:**
   - Only Chromium is tested.
   - The 1,000-person performance checks haven't been run.
