@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router';
 import { problemText } from '../api/problem';
 import { useMe } from '../auth/session';
+import { linkOutcome } from '../auth/sso';
+import { CompanyAccount } from './CompanyAccount';
 import { RecoveryCodeList } from './RecoveryCodeList';
 import { fetchRecoveryCodesLeft, makeRecoveryCodes, recoveryCodesKey } from './api';
 
@@ -10,21 +13,34 @@ const fewLeft = 3;
 
 export function AccountPage() {
   const me = useMe().data;
+  const [params] = useSearchParams();
   if (!me) {
     return null;
   }
+  const outcome = linkOutcome[params.get('sso') ?? ''];
+  // The address can say anything, so “linked” is only shown if it’s so.
+  const linking = outcome?.ok === true && !me.ssoLinked ? undefined : outcome;
   return (
     <>
       <h1 className="mb-4 text-2xl font-semibold">Your account</h1>
+      {linking && (
+        <p
+          role={linking.ok ? 'status' : 'alert'}
+          className={`mb-4 max-w-md rounded border p-3 ${linking.ok ? 'border-green-700 bg-green-50 text-green-950' : 'border-red-300 bg-red-50 text-red-900'}`}
+        >
+          {linking.text}
+        </p>
+      )}
       <p>
         Signed in as <strong className="break-all">{me.email}</strong>, {roleName[me.role]}.
       </p>
+      <CompanyAccount me={me} />
       <h2 className="mb-2 mt-8 text-xl font-semibold">Recovery codes</h2>
       {me.totpEnabled ? (
         <RecoveryCodes />
       ) : (
         <p>
-          You sign in with a password only, so you don’t need any. To add an authenticator app, ask an Admin for an authenticator reset link.
+          You sign in without an authenticator app, so you don’t need any. To add an authenticator app, ask an Admin for an authenticator reset link.
         </p>
       )}
     </>

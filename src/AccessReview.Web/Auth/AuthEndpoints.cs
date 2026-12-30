@@ -22,11 +22,13 @@ internal static class AuthEndpoints
         auth.MapGet("/recovery-codes", CountRecoveryCodesAsync).RequireAuthorization(Policies.SignedIn);
         auth.MapPost("/recovery-codes", NewRecoveryCodesAsync).RequireAuthorization(Policies.SignedIn)
             .RequireRateLimiting(AuthSetup.SignInRateLimit);
+        auth.MapSsoEndpoints();
         return auth;
     }
 
     private static async Task<IResult> LoginAsync(
-        LoginRequest request, SignInManager<AppUser> signIn, UserManager<AppUser> users, DummyPasswordHash dummy)
+        LoginRequest request, SignInManager<AppUser> signIn, UserManager<AppUser> users, DummyPasswordHash dummy,
+        CompanySignIn company)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
         {
@@ -43,6 +45,13 @@ internal static class AuthEndpoints
 
         var user = await users.FindByEmailAsync(request.Email);
         if (user is null)
+        {
+            dummy.SpendTheSameTime(request.Password);
+            return SignInFailed();
+        }
+
+        // Or someone removed at the identity provider could still get in with the password they had before.
+        if (company.Enabled && (await users.GetLoginsAsync(user)).Count > 0)
         {
             dummy.SpendTheSameTime(request.Password);
             return SignInFailed();
@@ -159,7 +168,7 @@ internal static class AuthEndpoints
         return Results.Ok(new NewRecoveryCodes(codes));
     }
 
-    private static string Digits(string code) =>
+    internal static string Digits(string code) =>
         code.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal);
 
     private static IResult InvalidCode(string message) =>
@@ -180,7 +189,8 @@ internal static class AuthEndpoints
         }
         // A fresh token bound to this user; the one fetched before signing in no longer validates.
         var token = antiforgery.GetAndStoreTokens(context).RequestToken!;
-        return Results.Ok(new CurrentUser(user.Id, user.Email!, user.Role, user.TwoFactorEnabled, token));
+        return Results.Ok(new CurrentUser(user.Id, user.Email!, user.Role, user.TwoFactorEnabled,
+            (await users.GetLoginsAsync(user)).Count > 0, token));
     }
 
     // SR1: one answer for unknown email, wrong password, locked, disabled, and admin without TOTP.
@@ -204,4 +214,4 @@ internal sealed record SignInStatus(string Status);
 
 internal sealed record CsrfToken(string Token);
 
-internal sealed record CurrentUser(Guid Id, string Email, string Role, bool TotpEnabled, string CsrfToken);
+internal sealed record CurrentUser(Guid Id, string Email, string Role, bool TotpEnabled, bool SsoLinked, string CsrfToken);

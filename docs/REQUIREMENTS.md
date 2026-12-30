@@ -182,7 +182,7 @@ People who will try to get around the process, not just attackers from outside:
 ## Out of scope for v1
 
 - Removing access automatically (decision 4 in `ARCHITECTURE.md`).
-- SSO / OIDC sign-in. Planned next. Local accounts with TOTP come first.
+- SSO / OIDC sign-in. Added after v1, off by default ([#5](https://github.com/AnoushahWasif/access-review/issues/5)).
 - Email about anything other than open reviews: invitation links, removals and failed syncs stay on screen.
 - More than one organisation per install. Each company runs its own copy (decision 1 in `ARCHITECTURE.md`).
 - Connectors other than GitHub and CSV.

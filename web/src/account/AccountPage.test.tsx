@@ -74,7 +74,7 @@ test('someone without an authenticator app is told how to get one', async () => 
   const api = fakeApi({ 'GET /auth/me': me() });
   renderApp('/account');
 
-  expect(await screen.findByText(/You sign in with a password only/)).toHaveTextContent('ask an Admin for an authenticator reset link');
+  expect(await screen.findByText(/You sign in without an authenticator app/)).toHaveTextContent('ask an Admin for an authenticator reset link');
   expect(screen.queryByRole('button', { name: 'Make new codes' })).not.toBeInTheDocument();
   expect(api.calls.some((c) => c.path === '/auth/recovery-codes')).toBe(false);
 });

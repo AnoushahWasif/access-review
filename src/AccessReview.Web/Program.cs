@@ -32,6 +32,7 @@ builder.Services.AddAccessReviewIdentity(
     provider => provider.GetRequiredService<IOptions<AppSettings>>().Value.SecondFactorKeyPath,
     provider => provider.GetRequiredService<IOptions<AppSettings>>().Value.OldSecondFactorKeyPaths);
 builder.Services.AddAccessReviewAuth();
+builder.Services.AddCompanySignIn(builder.Configuration);
 builder.Services.AddOptions<DatabaseSettings>()
     .Configure<IConfiguration>((settings, configuration) => settings.App = configuration.GetConnectionString("App"))
     .Validate(settings => !string.IsNullOrWhiteSpace(settings.App), "ConnectionStrings:App is not set.")
@@ -83,6 +84,7 @@ foreach (var oldKey in builder.Configuration.GetSection("App:OldSecondFactorKeyP
 {
     SecretFile.WarnIfShared(app.Logger, oldKey, "App:OldSecondFactorKeyPaths");
 }
+SecretFile.WarnIfShared(app.Logger, builder.Configuration["Sso:ClientSecretPath"], "Sso:ClientSecretPath");
 SecretFile.WarnIfShared(app.Logger, builder.Configuration["Kestrel:Certificates:Default:KeyPath"], "Kestrel:Certificates:Default:KeyPath");
 
 // First, so everything after it (HSTS, the rate limits, logs) sees the real client and scheme.

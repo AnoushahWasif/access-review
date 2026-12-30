@@ -16,6 +16,7 @@ import {
   revokeInvitation,
   roleLabel,
   setPerson,
+  unlinkCompanyAccount,
   usersKey,
   type InvitationLink,
   type PendingInvitation,
@@ -73,6 +74,16 @@ export function UsersPage() {
     onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
   });
 
+  const unlink = useMutation({
+    mutationFn: (user: User) => unlinkCompanyAccount(user.id),
+    onMutate: () => setNotice(null),
+    onSuccess: async (user) => {
+      setNotice({ kind: 'done', text: `${user.email}’s company account is unlinked. They sign in with their password again, and can link a new one.` });
+      await queryClient.invalidateQueries({ queryKey: usersKey });
+    },
+    onError: (error, user) => setNotice({ kind: 'failed', text: `${user.email}: ${problemText(error)}` }),
+  });
+
   const person = useMutation({
     mutationFn: ({ user, choice }: { user: User; choice: PersonChoice }) => setPerson(user.id, choice),
     onMutate: () => setNotice(null),
@@ -123,7 +134,7 @@ export function UsersPage() {
             works once, until {formatTime(resetIssued.expiresAt)}, and isn’t shown again. They’ll need their current password to use it.{' '}
             {resetIssued.user.role === 'admin'
               ? 'Until then they can’t sign in.'
-              : 'Until then they can sign in with just their password.'}
+              : `Until then they can sign in with just their ${resetIssued.user.ssoLinked ? 'company account' : 'password'}.`}
           </OneTimeLink>
         </div>
       )}
@@ -134,9 +145,10 @@ export function UsersPage() {
               key={user.id}
               user={user}
               isMe={user.id === me?.id}
-              busy={(change.isPending && change.variables.user.id === user.id) || (reset.isPending && reset.variables.id === user.id) || (person.isPending && person.variables.user.id === user.id)}
+              busy={(change.isPending && change.variables.user.id === user.id) || (reset.isPending && reset.variables.id === user.id) || (person.isPending && person.variables.user.id === user.id) || (unlink.isPending && unlink.variables.id === user.id)}
               onChange={(edit) => change.mutate({ user, ...edit })}
               onReset={() => reset.mutate(user)}
+              onUnlink={() => unlink.mutate(user)}
               onPerson={(choice) => person.mutate({ user, choice })}
             />
           ))}
@@ -156,6 +168,7 @@ function UserRow({
   busy,
   onChange,
   onReset,
+  onUnlink,
   onPerson,
 }: {
   user: User;
@@ -163,6 +176,7 @@ function UserRow({
   busy: boolean;
   onChange: (edit: { role?: User['role']; disabled?: boolean }) => void;
   onReset: () => void;
+  onUnlink: () => void;
   onPerson: (choice: PersonChoice) => void;
 }) {
   const roleId = useId();
@@ -180,6 +194,7 @@ function UserRow({
         </p>
         <p className="text-sm text-slate-700">
           {user.totpEnabled ? 'Authenticator app on' : 'No authenticator app'}
+          {user.ssoLinked && ' · Signs in with a company account'}
           {disabled && ` · Disabled ${formatTime(user.disabledAt)}`}
         </p>
         <p className="text-sm text-slate-700">
@@ -218,6 +233,17 @@ function UserRow({
       >
         {disabled ? 'Enable' : 'Disable'}
       </button>
+      {user.ssoLinked && (
+        <button
+          type="button"
+          disabled={isMe || busy}
+          onClick={onUnlink}
+          aria-label={`Unlink the company account of ${user.email}`}
+          className="min-h-11 rounded border border-slate-500 px-3 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Unlink company account
+        </button>
+      )}
       {!settingPerson && (
         <button
           type="button"
