@@ -61,14 +61,15 @@ internal static partial class SsoSetup
         {
             // From App:PublicUrl, like every other link, and not from the request's Host header (#13).
             context.ProtocolMessage.RedirectUri = context.HttpContext.RequestServices
-                .GetRequiredService<IOptions<AppSettings>>().Value.Link(CallbackPath.TrimStart('/')).ToString();
+                .GetRequiredService<IOptions<AppSettings>>().Value.Link(CallbackPath.TrimStart('/')).AbsoluteUri;
             return Task.CompletedTask;
         };
         options.Events.OnTicketReceived = async context =>
         {
             var callback = context.HttpContext.RequestServices.GetRequiredService<SsoCallback>();
             var next = await callback.CompleteAsync(context.Principal, context.Properties, context.HttpContext.RequestAborted);
-            context.Response.Redirect(next.ToString());
+            // Not ToString(), which undoes some of the escaping: a header can't hold an "ë".
+            context.Response.Redirect(next.AbsoluteUri);
             context.HandleResponse();
         };
         options.Events.OnAccessDenied = context =>
@@ -89,7 +90,7 @@ internal static partial class SsoSetup
 
     private static void Return(HttpContext context, AuthenticationProperties? properties, string outcome) =>
         context.Response.Redirect(
-            context.RequestServices.GetRequiredService<SsoCallback>().Page(properties, outcome).ToString());
+            context.RequestServices.GetRequiredService<SsoCallback>().Page(properties, outcome).AbsoluteUri);
 
     private static void Harden(CookieBuilder cookie, string name)
     {

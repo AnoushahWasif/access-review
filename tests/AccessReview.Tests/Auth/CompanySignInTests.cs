@@ -50,7 +50,7 @@ public sealed class CompanySignInTests(PostgresFixture postgres) : IDisposable
     {
         using var response = await browser.GetAsync(Browsing.Url(callback), Ct);
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
-        var landed = response.Headers.Location!.ToString();
+        var landed = response.Headers.Location!.OriginalString;
         Assert.StartsWith(Site, landed, StringComparison.Ordinal);
         return landed[Site.Length..];
     }
@@ -195,6 +195,18 @@ public sealed class CompanySignInTests(PostgresFixture postgres) : IDisposable
 
         Assert.Equal("sign-in?sso=cancelled&next=%2Freviews",
             await ReturnAsync(browser, $"{SsoSetup.CallbackPath}?error=access_denied&state={Uri.EscapeDataString(state)}"));
+    }
+
+    [Fact]
+    public async Task ThePageAskedForMayHoldAnyLetters()
+    {
+        await using var app = await StartAsync();
+        var (user, _) = await app.CreateUserAsync(Email);
+        await LinkedAsync(app, user);
+        using var browser = app.Browser();
+
+        Assert.Equal("sign-in?sso=done&next=%2Fpeople%3Fq%3DZo%C3%AB%20Khan%26x",
+            await ReturnAsync(browser, _idp.Approve(await StartSignInAsync(browser, "/people?q=Zoë Khan&x"), Subject)));
     }
 
     [Fact]
