@@ -5,9 +5,9 @@ import type { PendingInvitation, User } from './api';
 
 const admin = me({ email: 'admin@example.test', role: 'admin' });
 const users: User[] = [
-  { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false },
-  { id: 'u2', email: 'lead@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-12-02T09:00:00Z', person: null, noPerson: false },
-  { id: 'u3', email: 'old@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-02T09:00:00Z', person: null, noPerson: false },
+  { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-01T09:00:00Z', person: null, noPerson: false, ssoLinked: false },
+  { id: 'u2', email: 'lead@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-12-02T09:00:00Z', person: null, noPerson: false, ssoLinked: false },
+  { id: 'u3', email: 'old@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-02T09:00:00Z', person: null, noPerson: false, ssoLinked: false },
 ];
 
 const noInvitations = { status: 200, body: [] };
@@ -154,9 +154,9 @@ test('a bad email is caught first, and an existing account is the server’s ans
 
 const withApps: User[] = [
   ...users.slice(0, 1),
-  { id: 'u4', email: 'second.admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false },
-  { id: 'u5', email: 'reviewer@example.test', role: 'member', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false },
-  { id: 'u6', email: 'gone@example.test', role: 'member', totpEnabled: true, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false },
+  { id: 'u4', email: 'second.admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false, ssoLinked: false },
+  { id: 'u5', email: 'reviewer@example.test', role: 'member', totpEnabled: true, disabledAt: null, createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false, ssoLinked: false },
+  { id: 'u6', email: 'gone@example.test', role: 'member', totpEnabled: true, disabledAt: '2026-12-05T10:30:00Z', createdAt: '2026-12-03T09:00:00Z', person: null, noPerson: false, ssoLinked: false },
   ...users.slice(1, 2),
 ];
 const resetLink = { link: 'https://reviews.example.test/accept#token=reset', expiresAt: '2026-12-18T09:00:00Z' };
@@ -245,7 +245,7 @@ test('cancelling sends nothing, and a refusal is shown in the server’s words',
 
 test('each user shows their HR record, and nobody can set their own', async () => {
   const mixed: User[] = users.map((u) =>
-    u.id === 'u2' ? { ...u, person: { employeeId: 'E7', name: 'Lee Ada' } } : u.id === 'u3' ? { ...u, noPerson: true } : u,
+    u.id === 'u2' ? { ...u, person: { employeeId: 'E7', name: 'Lee Ada' } } : u.id === 'u3' ? { ...u, noPerson: true, ssoLinked: false } : u,
   );
   fakeApi({ 'GET /auth/me': admin, 'GET /invitations': noInvitations, 'GET /users': { status: 200, body: mixed } });
   renderApp('/users');
@@ -295,7 +295,7 @@ test('a login can be marked as having no HR record, and a refusal is shown', asy
     'GET /invitations': noInvitations,
     'GET /users': { status: 200, body: users },
     'PUT /users/u2/person': () =>
-      refuse ? { status: 409, body: { title: 'That person already has another login' } } : { status: 200, body: { user: { ...users[1], noPerson: true }, ownItems: 0 } },
+      refuse ? { status: 409, body: { title: 'That person already has another login' } } : { status: 200, body: { user: { ...users[1], noPerson: true, ssoLinked: false }, ownItems: 0 } },
   });
   const { user } = renderApp('/users');
   const choose = async () => {
@@ -459,4 +459,26 @@ test('if the pending list can’t load, the rest of the page still works', async
 
   expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the pending invitations.');
   expect(await screen.findByRole('list', { name: 'Users' })).toBeInTheDocument();
+});
+
+test('a linked company account is shown, and another admin can unlink it', async () => {
+  let linked = true;
+  const api = fakeApi({
+    'GET /auth/me': admin,
+    'GET /invitations': noInvitations,
+    'GET /users': () => ({ status: 200, body: users.map((u) => (u.id === 'u2' ? { ...u, ssoLinked: linked } : u)) }),
+    'POST /users/u2/sso-unlink': () => {
+      linked = false;
+      return { status: 200, body: users[1] };
+    },
+  });
+  const { user } = renderApp('/users');
+
+  expect(within(await row('lead@example.test')).getByText(/Signs in with a company account/)).toBeInTheDocument();
+  expect(within(await row('admin@example.test')).queryByRole('button', { name: /Unlink/ })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Unlink the company account of lead@example.test' }));
+
+  expect(await screen.findByRole('status')).toHaveTextContent('lead@example.test’s company account is unlinked. They sign in with their password again');
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Unlink/ })).not.toBeInTheDocument());
+  expect(api.calls.some((c) => c.path === '/users/u2/sso-unlink')).toBe(true);
 });

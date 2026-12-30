@@ -106,6 +106,8 @@ const actionWords: Record<string, string> = {
   'user.person_linked': 'Login linked to a person',
   'user.no_person': 'Login marked as having no HR record',
   'user.totp_reset': 'Authenticator reset',
+  'user.sso_linked': 'Company account linked',
+  'user.sso_unlinked': 'Company account unlinked',
   'user.totp_enrolled': 'New authenticator set up',
   'user.recovery_codes_made': 'Recovery codes made',
   'user.recovery_code_used': 'Signed in with a recovery code',

@@ -13,6 +13,8 @@ export interface User {
   person: { employeeId: string; name: string } | null;
   /** An Admin checked: there’s no HR record, so nothing is matched by email. */
   noPerson: boolean;
+  /** Signs in with a company account, and not with the password. */
+  ssoLinked: boolean;
 }
 
 export const usersKey = ['users'] as const;
@@ -31,6 +33,8 @@ export interface InvitationLink {
 }
 
 export const inviteUser = (invite: { email: string; role: User['role'] }) => api.post<InvitationLink | Held>('/invitations', invite);
+
+export const unlinkCompanyAccount = (id: string) => api.post<User>(`/users/${id}/sso-unlink`);
 
 export const resetAuthenticator = (id: string) => api.post<InvitationLink>(`/users/${id}/totp-reset`);
 
