@@ -10,6 +10,9 @@ export interface Call {
 type Reply = { status: number; body?: unknown; headers?: Record<string, string>; delayMs?: number };
 type Handler = (call: Call) => Reply;
 
+/** Asked for on every visit to the sign-in and account pages: company sign-in is off unless a test turns it on. */
+const defaults: Record<string, Reply> = { 'GET /auth/methods': { status: 200, body: { sso: null } } };
+
 /**
  * Stands in for the API: "METHOD /path" (after /api/v1, query included) → a reply. Anything
  * not listed fails the test loudly instead of hanging.
@@ -27,7 +30,7 @@ export function fakeApi(routes: Record<string, Handler | Reply>) {
       body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : (init?.body ?? undefined),
     };
     calls.push(call);
-    const route = routes[`${method} ${path}`];
+    const route = routes[`${method} ${path}`] ?? defaults[`${method} ${path}`];
     if (route === undefined) {
       throw new Error(`fakeApi: no route for ${method} ${path}`);
     }
@@ -47,10 +50,10 @@ export function fakeApi(routes: Record<string, Handler | Reply>) {
 
 export const csrf = { status: 200, body: { token: 'csrf-anonymous' } };
 
-export function me(overrides: Partial<{ email: string; role: string; totpEnabled: boolean }> = {}) {
+export function me(overrides: Partial<{ email: string; role: string; totpEnabled: boolean; ssoLinked: boolean }> = {}) {
   return {
     status: 200,
-    body: { id: 'u1', email: 'lead@example.test', role: 'member', totpEnabled: false, csrfToken: 'csrf-signed-in', ...overrides },
+    body: { id: 'u1', email: 'lead@example.test', role: 'member', totpEnabled: false, ssoLinked: false, csrfToken: 'csrf-signed-in', ...overrides },
   };
 }
 

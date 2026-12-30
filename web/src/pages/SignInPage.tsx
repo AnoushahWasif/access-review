@@ -1,8 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { ApiError, setCsrfToken } from '../api/client';
+import { leaveFor } from '../auth/leave';
 import { fetchMe, meKey, safeNext, signIn, submitTotp } from '../auth/session';
+import { signInOutcome, startSso, useCompanySignIn } from '../auth/sso';
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
@@ -19,11 +21,14 @@ const inputClass = 'mt-1 block w-full rounded border border-slate-500 px-3 py-2 
 const buttonClass = 'w-full rounded bg-blue-800 px-4 py-2 font-medium text-white hover:bg-blue-900 disabled:opacity-60';
 
 export function SignInPage() {
-  const [step, setStep] = useState<'password' | 'totp'>('password');
-  const [useRecovery, setUseRecovery] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [params] = useSearchParams();
+  // Set when the server sends someone back here from the company's sign-in page.
+  const outcome = params.get('sso');
+  const [step, setStep] = useState<'password' | 'totp'>(outcome === 'totp' ? 'totp' : 'password');
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [error, setError] = useState<string | null>(signInOutcome[outcome ?? ''] ?? null);
+  const [busy, setBusy] = useState(false);
+  const company = useCompanySignIn();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -70,6 +75,16 @@ export function SignInPage() {
     });
   }
 
+  function onCompany() {
+    void run(async () => {
+      leaveFor(await startSso(safeNext(params.get('next'))));
+    });
+  }
+
+  if (outcome === 'done') {
+    return <Navigate to={safeNext(params.get('next'))} replace />;
+  }
+
   return (
     <main id="main" className="mx-auto mt-16 max-w-sm px-4">
       <h1 className="mb-6 text-2xl font-semibold">Sign in to Access review</h1>
@@ -77,6 +92,14 @@ export function SignInPage() {
         <p role="alert" className="mb-4 rounded border border-red-300 bg-red-50 p-3 text-red-900">
           {error}
         </p>
+      )}
+      {step === 'password' && company !== null && (
+        <div className="mb-6 border-b border-slate-300 pb-6">
+          <button type="button" disabled={busy} onClick={onCompany} className={buttonClass}>
+            Sign in with {company}
+          </button>
+          <p className="mt-2 text-sm text-slate-700">Once your company account is linked, this is the only way to sign in.</p>
+        </div>
       )}
       {step === 'password' ? (
         <form onSubmit={onPassword} className="space-y-4">

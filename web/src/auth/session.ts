@@ -7,6 +7,8 @@ export interface CurrentUser {
   email: string;
   role: 'admin' | 'auditor' | 'member';
   totpEnabled: boolean;
+  /** Signs in with a company account, and not with the password. */
+  ssoLinked: boolean;
   csrfToken: string;
 }
 
