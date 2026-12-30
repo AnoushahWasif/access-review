@@ -94,7 +94,7 @@ internal sealed class SsoCallback(
         {
             return Taken;
         }
-        var added = await users.AddLoginAsync(user, new UserLoginInfo(issuer, subject, displayName: null));
+        var added = await users.AddLoginAsync(user, new UserLoginInfo(issuer, subject, null));
         // Their other sessions came from the password, which no longer works.
         if (!added.Succeeded || !(await users.UpdateSecurityStampAsync(user)).Succeeded)
         {
