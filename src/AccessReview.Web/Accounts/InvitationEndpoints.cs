@@ -22,6 +22,7 @@ internal static class InvitationEndpoints
         // The token in the body is the credential here; the person has no account yet.
         invitations.MapPost("/preview", PreviewAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
         invitations.MapPost("/accept", AcceptAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
+        invitations.MapPost("/sso", JoinWithCompanyAccountAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.SignInRateLimit);
         return invitations;
     }
 
@@ -78,9 +79,36 @@ internal static class InvitationEndpoints
         var label = Uri.EscapeDataString($"Access Review:{invitation.Email}");
         var otpauth = $"otpauth://totp/{label}?secret={secret}&issuer=Access%20Review&digits=6&period=30";
         var reset = invitation.UserId is not null;
+        var setsPassword = invitation.UserId is not { } userId
+            || (await users.FindByIdAsync(userId.ToString()) is { } user && !await users.HasPasswordAsync(user));
         return Results.Ok(new InvitationPreview(
             invitation.Email, invitation.Role, TotpRequired: reset || invitation.Role == Roles.Admin, secret, otpauth,
-            enrolment, reset));
+            enrolment, reset, setsPassword));
+    }
+
+    /// <summary>
+    /// Joining with the company account instead of a password (#241). The account is made on the way back, by
+    /// <see cref="SsoCallback"/>, so giving up at the provider leaves the link usable.
+    /// </summary>
+    private static async Task<IResult> JoinWithCompanyAccountAsync(
+        TokenRequest request, HttpContext context, InvitationService invitations, CompanySignIn company,
+        ILoggerFactory loggers, CancellationToken cancellationToken)
+    {
+        if (!company.Enabled)
+        {
+            return SsoEndpoints.Off();
+        }
+        var invitation = await invitations.FindUsableAsync(request.Token, cancellationToken);
+        if (invitation is null)
+        {
+            return NotUsable();
+        }
+        if (!SsoCallback.CanJoin(invitation))
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "This link needs a password",
+                detail: "Admins set a password and an authenticator app, for when the company sign-in is down. So does anyone using a reset link.");
+        }
+        return await SsoEndpoints.AddressAsync(context, SsoCallback.ToJoin(invitation), loggers);
     }
 
     private static async Task<IResult> AcceptAsync(
@@ -124,9 +152,7 @@ internal static class InvitationEndpoints
         var created = await users.CreateAsync(user, request.Password ?? "");
         if (!created.Succeeded)
         {
-            return Results.ValidationProblem(
-                created.Errors.GroupBy(e => e.Code).ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray()),
-                title: "The account wasn't created");
+            return Refused(created, "The account wasn't created");
         }
 
         if (secret is not null)
@@ -159,7 +185,8 @@ internal static class InvitationEndpoints
 
     /// <summary>
     /// A TOTP reset link (#184) enrols a new app on an existing account. The link alone isn't
-    /// enough: whoever opens it must also know the account's password.
+    /// enough: whoever opens it must also know the account's password. Someone who joined with their company
+    /// account has none to know, so for them the link sets one (#241).
     /// </summary>
     private static async Task<IResult> AcceptResetAsync(
         Invitation invitation, Guid userId, AcceptRequest request, InvitationService invitations,
@@ -177,9 +204,10 @@ internal static class InvitationEndpoints
             return NotUsable();
         }
 
+        var setsPassword = !await users.HasPasswordAsync(user);
         // Checked before the transaction, so a wrong guess still counts towards lockout.
-        if (string.IsNullOrEmpty(request.Password) || request.Password.Length > PasswordRules.MaxLength
-            || await users.IsLockedOutAsync(user) || !await users.CheckPasswordAsync(user, request.Password))
+        if (!setsPassword && (string.IsNullOrEmpty(request.Password) || request.Password.Length > PasswordRules.MaxLength
+            || await users.IsLockedOutAsync(user) || !await users.CheckPasswordAsync(user, request.Password)))
         {
             if (!await users.IsLockedOutAsync(user))
             {
@@ -192,6 +220,14 @@ internal static class InvitationEndpoints
         if (!await invitations.ClaimAsync(invitation.Id, cancellationToken))
         {
             return NotUsable();
+        }
+        if (setsPassword)
+        {
+            var added = await users.AddPasswordAsync(user, request.Password ?? "");
+            if (!added.Succeeded)
+            {
+                return Refused(added, "The password wasn't set");
+            }
         }
         await ((IUserAuthenticatorKeyStore<AppUser>)store).SetAuthenticatorKeyAsync(user, secret, cancellationToken);
         await users.UpdateAsync(user);
@@ -207,7 +243,8 @@ internal static class InvitationEndpoints
         }
         await users.ResetAccessFailedCountAsync(user);
 
-        await audit.WriteAsync(user.Id, "user.totp_enrolled", "user", user.Id, null, cancellationToken);
+        await audit.WriteAsync(user.Id, "user.totp_enrolled", "user", user.Id,
+            setsPassword ? new { PasswordSet = true } : null, cancellationToken);
         var recoveryCodes = await RecoveryCodes.IssueAsync(users, user, audit, cancellationToken);
         if (recoveryCodes is null)
         {
@@ -247,6 +284,10 @@ internal static class InvitationEndpoints
     private static IResult ChangedMeanwhile() => Results.Problem(statusCode: StatusCodes.Status409Conflict,
         title: "The account changed while you were enrolling", detail: "Try the link again.");
 
+    private static IResult Refused(IdentityResult result, string title) => Results.ValidationProblem(
+        result.Errors.GroupBy(e => e.Code).ToDictionary(g => g.Key, g => g.Select(e => e.Description).ToArray()),
+        title: title);
+
     private static IResult Invalid(string field, string message) =>
         Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
 }
@@ -257,8 +298,10 @@ internal sealed record InvitationLink(Uri Link, DateTimeOffset ExpiresAt);
 
 internal sealed record TokenRequest(string? Token);
 
+/// <param name="SetsPassword">False when the account has a password already, which the link then asks for.</param>
 internal sealed record InvitationPreview(
-    string Email, string Role, bool TotpRequired, string TotpSecret, string TotpUri, string Enrolment, bool Reset);
+    string Email, string Role, bool TotpRequired, string TotpSecret, string TotpUri, string Enrolment, bool Reset,
+    bool SetsPassword);
 
 /// <param name="RecoveryCodes">Shown this once; null when no authenticator app was set up.</param>
 internal sealed record Accepted(string Status, IReadOnlyList<string>? RecoveryCodes);

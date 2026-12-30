@@ -28,6 +28,7 @@ internal static class AccessMatrix
         new("POST /api/v1/invitations",              Policies.Admin,            401, 403, 403, 400),
         new("POST /api/v1/invitations/preview",      Anonymous,                 404, 404, 404, 404),
         new("POST /api/v1/invitations/accept",       Anonymous,                 404, 404, 404, 404),
+        new("POST /api/v1/invitations/sso",          Anonymous,                 404, 404, 404, 404),
         new("GET /api/v1/invitations",               Policies.Admin,            401, 403, 403, 200),
         new("POST /api/v1/invitations/{id:guid}/revoke", Policies.Admin,        401, 403, 403, 404, Url: $"/api/v1/invitations/{Guid.Empty}/revoke"),
         new("GET /api/v1/users",                     Policies.Admin,            401, 403, 403, 200),

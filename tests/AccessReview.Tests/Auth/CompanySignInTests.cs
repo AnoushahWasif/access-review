@@ -308,7 +308,9 @@ public sealed class CompanySignInTests(PostgresFixture postgres) : IDisposable
         using (var unlinked = await admin.PostJsonAsync($"/api/v1/users/{user.Id}/sso-unlink", new { }, csrf))
         {
             Assert.Equal(HttpStatusCode.OK, unlinked.StatusCode);
-            Assert.False((await unlinked.JsonAsync()).GetProperty("ssoLinked").GetBoolean());
+            var body = await unlinked.JsonAsync();
+            Assert.False(body.GetProperty("user").GetProperty("ssoLinked").GetBoolean());
+            Assert.Equal(System.Text.Json.JsonValueKind.Null, body.GetProperty("setupLink").ValueKind);
         }
         using (var again = await admin.PostJsonAsync($"/api/v1/users/{user.Id}/sso-unlink", new { }, csrf))
         {
