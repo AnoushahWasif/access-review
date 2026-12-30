@@ -114,10 +114,15 @@ public sealed class AuditAnchorTests : IDisposable
     {
         var db = await LogAsync(1);
 
-        var runs = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => RunAsync(db)));
+        // Many days, because one try rarely hits the moment between looking for the file and saving it.
+        for (var day = 1; day <= 40; day++)
+        {
+            var runs = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => RunAsync(db), Ct)));
 
-        Assert.Single(runs, r => r.Written is not null);
-        Assert.Single(Directory.GetFiles(_folder));
+            Assert.Single(runs, r => r.Written is not null);
+            Assert.Equal(day, Directory.GetFiles(_folder).Length);
+            _clock.Advance(TimeSpan.FromDays(1));
+        }
     }
 
     [Fact]
