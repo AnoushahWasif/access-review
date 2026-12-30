@@ -12,6 +12,17 @@ export const startSso = async (next: string) => (await api.post<{ url: string }>
 
 export const startSsoLink = async (proof: { password: string; code?: string }) => (await api.post<{ url: string }>('/auth/sso/link', proof)).url;
 
+/** Joining with an invitation instead of choosing a password. */
+export const startSsoJoin = async (token: string) => (await api.post<{ url: string }>('/invitations/sso', { token })).url;
+
+/** Said on the invitation page, for someone sent back without an account. None of these uses the invitation up. */
+export const joinOutcome: Record<string, string> = {
+  cancelled: 'Company sign-in was cancelled, so your account wasn’t created. Open your invitation link again to carry on.',
+  taken: 'That company account already belongs to another login here. Sign in with it, or open your invitation link again and use a different one.',
+  failed: 'Company sign-in didn’t work, so your account wasn’t created. Open your invitation link again to retry.',
+  unusable: 'Your invitation expired, or was used or withdrawn, before you came back. Ask an Admin for a new one.',
+};
+
 /** Said on the sign-in page, for the outcome the server put in the address. */
 export const signInOutcome: Record<string, string> = {
   'not-linked':

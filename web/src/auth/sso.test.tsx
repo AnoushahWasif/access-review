@@ -153,3 +153,45 @@ test('a company account that belongs to someone else is refused in words', async
 
   expect(await screen.findByRole('alert')).toHaveTextContent('already linked to another login');
 });
+
+const invitation = {
+  email: 'new.person@example.test', role: 'member', totpRequired: false, totpSecret: 'JBSWY3DPEHPK3PXP', totpUri: 'otpauth://totp/x',
+  enrolment: 'sealed', reset: false, setsPassword: true,
+};
+
+test('someone invited can join with the company account instead of a password', async () => {
+  const api = fakeApi({
+    'GET /auth/csrf': csrf, 'GET /auth/methods': on,
+    'POST /invitations/preview': { status: 200, body: invitation },
+    'POST /invitations/sso': { status: 200, body: { url: provider } },
+  });
+  const { user } = renderApp('/accept#token=tok-1');
+
+  await user.click(await screen.findByRole('button', { name: 'Join with Example ID' }));
+
+  await vi.waitFor(() => expect(leaveFor).toHaveBeenCalledWith(provider));
+  expect(api.calls.find((c) => c.path === '/invitations/sso')?.body).toEqual({ token: 'tok-1' });
+});
+
+test.each([
+  ['an admin invitation', { ...invitation, role: 'admin', totpRequired: true }],
+  ['a reset link', { ...invitation, totpRequired: true, reset: true }],
+])('%s still needs a password', async (_, preview) => {
+  fakeApi({ 'GET /auth/csrf': csrf, 'GET /auth/methods': on, 'POST /invitations/preview': { status: 200, body: preview } });
+  renderApp('/accept#token=tok-1');
+
+  expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Join with/ })).not.toBeInTheDocument();
+});
+
+test.each([
+  ['cancelled', /Open your invitation link again/],
+  ['taken', /already belongs to another login/],
+  ['failed', /account wasn’t created/],
+  ['unusable', /Ask an Admin for a new one/],
+])('coming back to the invitation page with "%s" says what happened', async (outcome, text) => {
+  fakeApi({ 'GET /auth/methods': on });
+  renderApp(`/accept?sso=${outcome}`);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(text);
+});

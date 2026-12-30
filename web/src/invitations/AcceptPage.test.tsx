@@ -11,9 +11,10 @@ const memberPreview = {
   totpUri: 'otpauth://totp/Access%20Review%3Anew.person%40example.test?secret=JBSWY3DPEHPK3PXP&issuer=Access%20Review&digits=6&period=30',
   enrolment: 'sealed-1',
   reset: false,
+  setsPassword: true,
 };
 const adminPreview = { ...memberPreview, email: 'new.admin@example.test', role: 'admin', totpRequired: true };
-const resetPreview = { ...memberPreview, email: 'reviewer@example.test', totpRequired: true, reset: true };
+const resetPreview = { ...memberPreview, email: 'reviewer@example.test', totpRequired: true, reset: true, setsPassword: false };
 const password = 'nine moons sing';
 
 function acceptApi(preview: object, accept: { status: number; body?: unknown } = { status: 201, body: { status: 'account_created' } }) {
@@ -306,4 +307,16 @@ test('a link opened again in the same tab is checked again, when only the browse
       await new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
     }),
   );
+});
+
+test('a set-up link for someone without a password lets them choose one', async () => {
+  const api = acceptApi({ ...resetPreview, setsPassword: true }, { status: 200, body: { status: 'totp_enrolled' } });
+  const { user } = renderApp('/accept#token=tok-123');
+
+  await choosePassword(user);
+  await user.type(screen.getByLabelText('6-digit code from the app'), '123456');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  expect(await screen.findByText('Your password and authenticator app are set up.')).toBeInTheDocument();
+  expect(api.calls.find((c) => c.path === '/invitations/accept')?.body).toMatchObject({ password, code: '123456' });
 });

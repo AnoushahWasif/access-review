@@ -15,6 +15,8 @@ export interface User {
   noPerson: boolean;
   /** Signs in with a company account, and not with the password. */
   ssoLinked: boolean;
+  /** False for someone who joined with their company account and never set one. */
+  hasPassword: boolean;
 }
 
 export const usersKey = ['users'] as const;
@@ -34,7 +36,7 @@ export interface InvitationLink {
 
 export const inviteUser = (invite: { email: string; role: User['role'] }) => api.post<InvitationLink | Held>('/invitations', invite);
 
-export const unlinkCompanyAccount = (id: string) => api.post<User>(`/users/${id}/sso-unlink`);
+export const unlinkCompanyAccount = (id: string) => api.post<{ user: User; setupLink: InvitationLink | null }>(`/users/${id}/sso-unlink`);
 
 export const resetAuthenticator = (id: string) => api.post<InvitationLink>(`/users/${id}/totp-reset`);
 
