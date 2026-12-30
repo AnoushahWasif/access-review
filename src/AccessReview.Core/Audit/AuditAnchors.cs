@@ -42,7 +42,10 @@ public sealed class AuditAnchors(string directory)
         }
     }
 
-    /// <summary>False if the day already has one: an anchor is never replaced.</summary>
+    /// <summary>
+    /// False if the day already has one: an anchor is never replaced. Two calls at the same moment could still both
+    /// succeed, so <see cref="AuditAnchorWriter"/> makes them take turns.
+    /// </summary>
     public bool Write(DateOnly day, AuditAnchor anchor)
     {
         var path = PathFor(day);

@@ -18,6 +18,15 @@ public sealed class AuditAnchorWriter(AppDbContext db, AuditAnchors anchors, Tim
         {
             return new AnchorRun(null, null);
         }
+
+        // One worker at a time from here. Moving a file without overwriting isn't a single step on Linux: .NET looks
+        // for the target first, so two workers could both find nothing and the second replace the first one's.
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(7301946207215319)", cancellationToken);
+        if (anchors.Has(day))
+        {
+            return new AnchorRun(null, null);
+        }
         var head = await db.AuditEvents.AsNoTracking().OrderByDescending(e => e.Seq)
             .Select(e => new { e.Seq, e.Hash }).FirstOrDefaultAsync(cancellationToken);
 
