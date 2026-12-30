@@ -312,7 +312,9 @@ All timestamps are `timestamptz` in UTC. All text from imports is length-capped 
 - An authenticator code is still asked for. Providers don't reliably say whether they asked for a second factor, and Admins must have one.
 - Any OpenID Connect provider works, through ASP.NET Core's own handler: authorization code with PKCE and a client secret read from a file. The return address comes from `App:PublicUrl`.
 - The two cookies for the trip are `SameSite=Lax`, because the browser comes back from another site. The session cookie stays `Strict`.
-- Cost: each person has to link once, and someone new still sets a password first. An open session outlives removal at the provider, by 8 hours at most.
+- Someone new can join with the company account straight from their invitation, and has no password ([#241](https://github.com/AnoushahWasif/access-review/issues/241)). Whoever holds the link picks the company account, as they would pick the password. Admins can't: they need a password and an app for when the provider is down.
+- An authenticator reset link asks for the account's password. For someone who has none, it sets one. That one link covers being unlinked, becoming an Admin, and the `Sso` settings being taken away. Unlinking someone without a password returns the link at once.
+- Cost: anyone who already had a password has to link once. An open session outlives removal at the provider, by 8 hours at most.
 - Check: tests play the provider and get each part of the token wrong in turn, open the callback in another browser, and present the right email with the wrong identity.
 
 ## API contract (v1)
@@ -331,11 +333,12 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `POST /auth/recovery-codes` | signed in | `{ code }`, a current authenticator code → 10 new codes, shown once. The old ones stop working. 409 without an authenticator app. Wrong codes count towards lockout |
 | `GET /invitations` | Admin | Pending links only (unused, unexpired, not revoked): id, email, role, whether it's a TOTP reset link, who sent it, when it expires. Never the token |
 | `POST /invitations/{id}/revoke` | Admin | → 204. Moves the link's expiry to now and audits `invitation.revoked`; the link then gets the same 404 as any unusable one. 404 if it was already used, expired or revoked. Accepting an invitation also revokes any other pending invitations for the same email ([#33](https://github.com/AnoushahWasif/access-review/issues/33)) |
-| `POST /invitations/preview` | anyone with a token | `{ token }` → email, role, whether TOTP is required, a server-picked TOTP secret and its sealed enrolment. 404 for unknown, used and expired alike |
+| `POST /invitations/preview` | anyone with a token | `{ token }` → email, role, whether TOTP is required, whether the link sets a password or asks for the current one, a server-picked TOTP secret and its sealed enrolment. 404 for unknown, used and expired alike |
 | `POST /invitations/accept` | anyone with a token | `{ token, password, enrolment?, code? }` → 201. Claims the token, creates the user and enrols TOTP in one transaction, and returns 10 recovery codes if it enrolled an app. Any failure leaves the link usable |
+| `POST /invitations/sso` | anyone with a token | `{ token }` → `{ url }`, to join with the company account. The account is made on the way back, which lands on the sign-in page, or on `/accept?sso=...` if it failed. 409 for an Admin invitation or a reset link. 404 when off |
 | `GET /users` · `PATCH /users/{id}` | Admin | Change role or disable. An Admin can't change their own role or disable themselves |
 | `PUT /users/{id}/person` | Admin | `{ employeeId }` links the login to that person, `{ noPerson: true }` says it has none, and email matching then leaves it alone. Not your own login. 409 if the person already has another login. Returns how many open items are now about the reviewer's own access |
-| `POST /users/{id}/sso-unlink` | another Admin | Removes the link and ends their sessions. Their password works again |
+| `POST /users/{id}/sso-unlink` | another Admin | Removes the link and ends their sessions → `{ user, setupLink }`. Their password works again. `setupLink` is null unless they have none, and is shown once |
 | `POST /people/import` | Admin | multipart `people.csv` (≤ 5 MB, ≤ 50,000 rows) → 202 + job id |
 | `GET /people` | Admin, Auditor | Paged, with filters |
 | `GET /systems` · `POST /systems` | Admin (read: Auditor too) | |
