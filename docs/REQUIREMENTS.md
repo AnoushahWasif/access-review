@@ -78,6 +78,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - Reviewer rule, in order: the person's manager → the system owner → any Admin who isn't the person. The reviewer is never the person whose access it is.
 - If an item still has no valid reviewer (a two-person company where the admin is the only manager), creation fails and lists those items.
 - The campaign starts as a draft. Items and reviewers can be checked and reassigned before activation.
+- It can't be activated while a reviewer is disabled, or while a reviewer's login is neither linked to an HR record nor marked as having none. Without that, the app couldn't tell when a grant is the reviewer's own.
 
 **C2. Review my items.** As a Reviewer, I see only the items assigned to me, grouped by person, with risk hints and their reasons.
 - Asking for another reviewer's item by id returns 404 (not 403), so ids can't be probed.
@@ -87,7 +88,7 @@ Roles belong to the app login, not to the person being reviewed. One login can b
 - Bulk "keep" is allowed only for items with no risk hint and not privileged. The server checks this too: a bulk request that includes a flagged item fails whole.
 - If two tabs decide the same item, the second one gets 409 and sees the current decision.
 
-**C3. Reassign.** As an Admin, I move items to another reviewer (a manager left mid-campaign). The rule against reviewing your own access is checked again. I can move one item, or everything a reviewer hasn't decided at once.
+**C3. Reassign.** As an Admin, I move items to another reviewer (a manager left mid-campaign). The rule against reviewing your own access is checked again, and items can't go to someone whose login is neither linked to an HR record nor marked as having none. I can move one item, or everything a reviewer hasn't decided at once.
 
 **C4. Track progress.** As an Admin, I see progress per reviewer (decided, open, overdue) and per system. If a mail server is set up, reviewers with open items get an email when the campaign starts, 3 days before it's due, and when it's overdue. Each goes out once and holds only a due date and a link.
 

@@ -353,8 +353,8 @@ Base path `/api/v1`, JSON in and out. Errors use RFC 9457 problem details, with 
 | `GET /campaigns` · `GET /campaigns/{id}` | Admin, Auditor | Progress per reviewer and per system. Each reviewer has `lastReminder` (kind and time, or null) and `reminderFailing` |
 | `GET /campaigns/{id}/items` | Admin, Auditor | Paged, with filters |
 | `POST /campaigns/{id}/reassign` | Admin | `{ fromUserId, reviewerUserId, reason }` moves all of one reviewer's open items → how many moved. Decided items stay. One audit event per item. 409, with nothing moved, if any item is the new reviewer's own access |
-| `PUT /campaigns/{id}/items/{itemId}/reviewer` | Admin | Reason required. Self-review check |
-| `POST /campaigns/{id}/activate` | Admin | Draft → active |
+| `PUT /campaigns/{id}/items/{itemId}/reviewer` | Admin | Reason required. Self-review check. 409 if the new reviewer isn't linked to an HR record or marked as having none |
+| `POST /campaigns/{id}/activate` | Admin | Draft → active. 409 while a reviewer is disabled, or isn't linked to an HR record or marked as having none |
 | `POST /campaigns/{id}/close` | Admin | With an optional reason (required if items are undecided). 409 if already closed |
 | `GET /approvals` | Admin, Auditor | `required` says whether the setting is on. Then what's waiting and the last 50 settled |
 | `POST /approvals/{id}/approve` | another Admin | Runs the action. 200, with the link if it was an invitation. 409 if it's your own, settled, expired, or no longer fits. With the setting on, the actions it covers answer 202 `{ approvalId, expiresAt }` until then |

@@ -17,6 +17,7 @@
 - Someone invited as a Member or Auditor can join with their company account, without choosing a password. If they need one later, an Admin sends them a set-up link from the Users page (#241).
 
 ### Changed
+- A campaign can't start until every reviewer is linked to an HR record or marked as having none, and items can't be moved to someone who is neither. Until now it only warned. Campaigns already running carry on (#246).
 - The web app is built with Vite 8, which needs Node 22.22.2 or later. The oldest browsers it is built for are now Chrome and Edge 111, Firefox 114 and Safari 16.4 (#129).
 
 ### Fixed
