@@ -37,13 +37,15 @@ test('the HR file would pass the import: unique ids and emails, real managers, e
   expect(org.people.filter((p) => p.managerId === null)).toHaveLength(1);
 });
 
-test('every login that reviews is a department head who is still active', () => {
+test('every login that reviews is the CEO or a department head, and still active', () => {
   expect(org.logins.slice(0, 2)).toEqual([
     { email: adminEmail, role: 'admin' },
     { email: auditorEmail, role: 'auditor' },
   ]);
   const ceo = org.people.find((p) => p.managerId === null);
-  for (const login of org.logins.slice(2)) {
+  expect(org.logins[2]).toEqual({ email: ceo?.email, role: 'member' });
+  expect(ceo?.status).toBe('active');
+  for (const login of org.logins.slice(3)) {
     const head = org.people.find((p) => p.email === login.email);
     expect(head?.managerId).toBe(ceo?.employeeId);
     expect(head?.status).toBe('active');

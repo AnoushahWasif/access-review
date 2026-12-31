@@ -143,6 +143,10 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
             return Results.Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "That user is the person whose access this is");
         }
+        if (!await HasKnownPersonAsync(to, cancellationToken))
+        {
+            return UnknownPerson();
+        }
 
         var from = item.ReviewerUserId;
         if (await approvals.HoldAsync(
@@ -180,6 +184,10 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
         {
             return NotAReviewer();
         }
+        if (!await HasKnownPersonAsync(to, cancellationToken))
+        {
+            return UnknownPerson();
+        }
         var items = await db.CampaignItems
             .FromSql($"SELECT *, xmin FROM campaign_items WHERE campaign_id = {id} AND reviewer_user_id = {from} AND decision IS NULL ORDER BY id FOR UPDATE")
             .AsNoTracking().ToListAsync(cancellationToken);
@@ -214,6 +222,20 @@ internal sealed class CampaignActions(AppDbContext db, AuditLog audit, OrgCalend
     // Auditors change nothing, so they can't be handed decisions.
     private Task<bool> CanReviewAsync(Guid user, CancellationToken cancellationToken) =>
         db.Users.AnyAsync(u => u.Id == user && u.DisabledAt == null && u.Role != Roles.Auditor, cancellationToken);
+
+    /// <summary>
+    /// Logins linked to a person, or marked as having no HR record. For any other, nothing can tell that a
+    /// grant is their own, so they can't be given items to review (SR6, #91).
+    /// </summary>
+    internal static IQueryable<AppUser> WithKnownPerson(AppDbContext db) =>
+        db.Users.Where(u => u.NoPerson || db.People.Any(p => p.UserId == u.Id));
+
+    private Task<bool> HasKnownPersonAsync(Guid user, CancellationToken cancellationToken) =>
+        WithKnownPerson(db).AnyAsync(u => u.Id == user, cancellationToken);
+
+    private static IResult UnknownPerson() => Results.Problem(statusCode: StatusCodes.Status409Conflict,
+        title: "The new reviewer isn't linked to an HR record",
+        detail: "Link them on the Users page or mark them as having none, or choose someone else.");
 
     private static IResult NotAReviewer() => Results.ValidationProblem(new Dictionary<string, string[]>
     {

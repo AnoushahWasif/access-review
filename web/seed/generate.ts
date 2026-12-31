@@ -272,6 +272,8 @@ export function generateOrg({ people: size = 120, seed = 42, today }: Options): 
   const logins: Login[] = [
     { email: adminEmail, role: 'admin' },
     { email: auditorEmail, role: 'auditor' },
+    // The heads' manager, so their own access has a reviewer who is in the HR file, which the admin isn't.
+    { email: ceo.email, role: 'member' },
     ...[...heads.values()].map((h) => ({ email: h.email, role: 'member' as const })),
   ];
 

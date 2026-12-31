@@ -11,7 +11,7 @@ const users = {
   status: 200,
   body: [
     { id: 'u1', email: 'lead@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false, ssoLinked: false, hasPassword: true },
-    { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false, ssoLinked: false, hasPassword: true },
+    { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: true, ssoLinked: false, hasPassword: true },
     { id: 'u3', email: 'gone@example.test', role: 'member', totpEnabled: false, disabledAt: '2026-12-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false, ssoLinked: false, hasPassword: true },
     { id: 'u4', email: 'audit@example.test', role: 'auditor', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false, ssoLinked: false, hasPassword: true },
   ],
@@ -64,6 +64,27 @@ test('reviewers without an HR record are named, with the fix for whoever can mak
   const warning = (await screen.findByText('These reviewers aren’t linked to an HR record')).parentElement as HTMLElement;
   expect(within(warning).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['owner@example.test']);
   expect(within(warning).getByRole('link', { name: 'Users page' })).toHaveAttribute('href', '/users');
+});
+
+test('a draft with an unlinked reviewer can’t be started, and the page says how to fix it', async () => {
+  campaignApi('admin', () => ({ ...withUnknown(), campaign: summary({ status: 'draft', decided: 0 }) }));
+  renderApp('/campaigns/c1');
+
+  expect(await screen.findByText(/The campaign can’t start until each one has a record or is marked as having none/)).toHaveTextContent(
+    'or move their items to someone else below.',
+  );
+  expect(screen.getByRole('button', { name: 'Activate' })).toBeDisabled();
+  expect(screen.queryByText(/You can’t set your own record/)).not.toBeInTheDocument();
+});
+
+test('an Admin who is the unlinked reviewer is told that someone else has to fix it', async () => {
+  campaignApi('admin', () => ({
+    ...detail({ reviewers: detail().reviewers.map((r, i) => (i === 0 ? { ...r, email: me().body.email, personKnown: false } : r)) }),
+    campaign: summary({ status: 'draft', decided: 0 }),
+  }));
+  renderApp('/campaigns/c1');
+
+  expect(await screen.findByText(/You can’t set your own record: ask another Admin, or move your items/)).toBeInTheDocument();
 });
 
 test('an auditor sees the warning without a link they can’t use, and a closed campaign has none', async () => {
@@ -244,6 +265,8 @@ test('an admin reassigns an open item with a reason, to an enabled non-auditor',
   const select = await screen.findByLabelText('New reviewer');
   await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(3));
   expect(within(select).queryByRole('option', { name: 'audit@example.test' })).not.toBeInTheDocument();
+  // Neither linked to an HR record nor marked as having none: shown, so it's clear why, but not a choice.
+  expect(within(select).getByRole('option', { name: 'lead@example.test (no HR record set)' })).toBeDisabled();
   expect(within(select).queryByRole('option', { name: 'gone@example.test' })).not.toBeInTheDocument();
 
   await user.selectOptions(select, 'owner@example.test');

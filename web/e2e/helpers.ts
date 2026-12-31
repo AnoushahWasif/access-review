@@ -33,21 +33,38 @@ export async function signIn(page: Page, email: string, password: string, second
       if (!secondFactor) {
         throw new Error(`${email} asked for a TOTP code.`);
       }
-      if ('recoveryCode' in secondFactor) {
-        await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
-        await page.getByLabel('Recovery code').fill(secondFactor.recoveryCode);
-        await page.getByRole('button', { name: 'Continue' }).click();
-        await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
-        return;
-      }
-      // A used code is refused (#31), so this can wait up to a minute for a newer one.
-      const { code } = await nextTotp(secondFactor.secret, secondFactor.usedStep);
-      await page.getByLabel('6-digit code from your authenticator app').fill(code);
-      await page.getByRole('button', { name: 'Continue' }).click();
+      await enterCode(page, secondFactor);
     }
     // Every signed-in page has this; where it lands depends on the role.
     await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
     return;
+  }
+}
+
+/** The second step has the same allowance, and a refused try doesn't use the code up. */
+async function enterCode(page: Page, secondFactor: Authenticator | { recoveryCode: string }) {
+  const recovery = 'recoveryCode' in secondFactor;
+  if (recovery) {
+    await page.getByRole('button', { name: 'Use a recovery code instead' }).click();
+  }
+  const signedIn = page.getByRole('button', { name: 'Sign out' });
+  const limited = page.getByText('Too many attempts');
+  for (let attempt = 1; ; attempt++) {
+    if (recovery) {
+      await page.getByLabel('Recovery code').fill(secondFactor.recoveryCode);
+    } else {
+      // A used code is refused (#31), so this can wait up to a minute for a newer one.
+      const { code } = await nextTotp(secondFactor.secret, secondFactor.usedStep);
+      await page.getByLabel('6-digit code from your authenticator app').fill(code);
+    }
+    const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/api/v1/auth/'));
+    await page.getByRole('button', { name: 'Continue' }).click();
+    await answered;
+    await expect(signedIn.or(limited)).toBeVisible();
+    if (!(await limited.isVisible()) || attempt >= 5) {
+      return;
+    }
+    await page.waitForTimeout(20_000);
   }
 }
 
