@@ -134,8 +134,7 @@ internal static class CampaignEndpoints
             select new { g.Key, Items = g.Count(), Decided = g.Count(i => i.Decision != null) })
             .ToListAsync(cancellationToken);
         var reviewerIds = byReviewer.Select(r => r.Key.Id).ToList();
-        var known = (await db.Users
-            .Where(u => reviewerIds.Contains(u.Id) && (u.NoPerson || db.People.Any(p => p.UserId == u.Id)))
+        var known = (await CampaignActions.WithKnownPerson(db).Where(u => reviewerIds.Contains(u.Id))
             .Select(u => u.Id).ToListAsync(cancellationToken)).ToHashSet();
         var reminders = (await (
             from r in db.Reminders
@@ -211,7 +210,10 @@ internal static class CampaignEndpoints
         return Results.Ok(new ItemPage(items.Select(ItemView.From).ToList(), total, number, size));
     }
 
-    /// <summary>Draft to active (C1). Only once the snapshot is ready, and while every reviewer can still sign in.</summary>
+    /// <summary>
+    /// Draft to active (C1). Only once the snapshot is ready, while every reviewer can still sign in, and once
+    /// it's known who each of them is in the HR data (SR6).
+    /// </summary>
     private static async Task<IResult> ActivateAsync(
         Guid id, ClaimsPrincipal principal, UserManager<AppUser> users, AppDbContext db, AuditLog audit,
         OrgCalendar calendar, CancellationToken cancellationToken)
@@ -244,6 +246,17 @@ internal static class CampaignEndpoints
             return Results.Problem(statusCode: StatusCodes.Status409Conflict,
                 title: "Some items are assigned to a disabled user",
                 extensions: new Dictionary<string, object?> { ["items"] = stranded });
+        }
+        // No lock on the links: a login that has one, or is marked as having no record, never goes back to neither.
+        var known = CampaignActions.WithKnownPerson(db).Select(u => u.Id);
+        var unknown = await db.CampaignItems.Where(i => i.CampaignId == id && !known.Contains(i.ReviewerUserId))
+            .Select(i => i.ReviewerUserId).Distinct().CountAsync(cancellationToken);
+        if (unknown > 0)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Some reviewers aren't linked to an HR record",
+                detail: "Link each one on the Users page or mark them as having none, or move their items to someone else.",
+                extensions: new Dictionary<string, object?> { ["unknownReviewers"] = unknown });
         }
 
         campaign.Status = Campaign.Active;

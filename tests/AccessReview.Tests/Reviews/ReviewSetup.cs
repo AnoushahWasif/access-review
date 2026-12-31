@@ -12,7 +12,8 @@ namespace AccessReview.Tests.Reviews;
 /// <summary>
 /// A campaign over one CSV system, owned by the Admin, with four items for the reviewer "lead":
 /// Plain and Plain2 (no hints), Flagged (unlinked account) and Privileged. "other" is a second
-/// member with no items. Everyone signs in through the real app.
+/// member with no items. Admin and other are marked as having no HR record, so they can be given items;
+/// lead is neither linked nor marked. Everyone signs in through the real app.
 /// </summary>
 internal sealed class ReviewSetup : IAsyncDisposable
 {
@@ -72,6 +73,7 @@ internal sealed class ReviewSetup : IAsyncDisposable
                 ($1, 'E1', 'sam@example.test', 'Sam', 'active'),
                 ($2, 'E2', 'kim@example.test', 'Kim', 'active')
             """, Sam, kim);
+        await Sql.ExecAsync(db, "UPDATE users SET no_person = true WHERE id IN ($1, $2)", AdminId, OtherId);
         await Sql.ExecAsync(db, "INSERT INTO systems (id, name, kind, owner_user_id) VALUES ($1, 'AWS', 'csv', $2)", System, AdminId);
         await Sql.ExecAsync(db, """
             INSERT INTO sync_runs (id, system_id, source, status, finished_at, uploaded_file_sha256)

@@ -124,6 +124,65 @@ public sealed class ReassignTests(PostgresFixture postgres)
         Assert.Equal(0, await ReassignedEventsAsync(s));
     }
 
+    [Theory]
+    [InlineData("active")]
+    [InlineData("draft")]
+    public async Task SomeoneWithNoKnownPersonIsGivenNothingUntilTheyAreLinked(string status)
+    {
+        await using var s = await CreateAsync(postgres, status);
+        await using (var db = await s.DbAsync())
+        {
+            await Sql.ExecAsync(db, "UPDATE users SET no_person = false WHERE id = $1", s.OtherId);
+        }
+
+        using (var one = await ReassignAsync(s, s.Plain, s.OtherId, "Lead left"))
+        {
+            Is(HttpStatusCode.Conflict, one);
+        }
+        using (var all = await PostAsync(s.Admin, $"/api/v1/campaigns/{s.Campaign}/reassign",
+            new { fromUserId = s.LeadId, reviewerUserId = s.OtherId, reason = "Lead left" }))
+        {
+            Is(HttpStatusCode.Conflict, all);
+        }
+        Assert.Equal(0, await ReassignedEventsAsync(s));
+
+        await using (var db = await s.DbAsync())
+        {
+            await Sql.ExecAsync(db, "UPDATE people SET user_id = $1 WHERE employee_id = 'E2'", s.OtherId);
+        }
+        // Linked to Kim, so Sam's access is fine to give them.
+        using var linked = await ReassignAsync(s, s.Plain, s.OtherId, "Lead left");
+        Is(HttpStatusCode.OK, linked);
+    }
+
+    [Fact]
+    public async Task ADraftStartsOnceItsUnknownReviewerIsLinkedOrTheirItemsMove()
+    {
+        await using var linked = await CreateAsync(postgres, status: "draft");
+        await using var moved = await CreateAsync(postgres, status: "draft");
+        foreach (var s in new[] { linked, moved })
+        {
+            using var blocked = await PostAsync(s.Admin, $"/api/v1/campaigns/{s.Campaign}/activate", new { });
+            Is(HttpStatusCode.Conflict, blocked);
+        }
+
+        await using (var db = await linked.DbAsync())
+        {
+            await Sql.ExecAsync(db, "INSERT INTO people (id, employee_id, email, display_name, status, user_id) VALUES (gen_random_uuid(), 'E3', 'lee@example.test', 'Lee', 'active', $1)", linked.LeadId);
+        }
+        using (var move = await PostAsync(moved.Admin, $"/api/v1/campaigns/{moved.Campaign}/reassign",
+            new { fromUserId = moved.LeadId, reviewerUserId = moved.OtherId, reason = "No HR record" }))
+        {
+            Is(HttpStatusCode.OK, move);
+        }
+
+        foreach (var s in new[] { linked, moved })
+        {
+            using var activated = await PostAsync(s.Admin, $"/api/v1/campaigns/{s.Campaign}/activate", new { });
+            Is(HttpStatusCode.OK, activated);
+        }
+    }
+
     [Fact]
     public async Task AClosedCampaignIs409()
     {

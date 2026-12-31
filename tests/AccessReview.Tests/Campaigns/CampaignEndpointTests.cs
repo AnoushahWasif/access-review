@@ -107,6 +107,17 @@ public sealed class CampaignEndpointTests(PostgresFixture postgres)
         Assert.Equal((ownerId, "owner@example.test", 2), (reviewer.GetProperty("userId").GetGuid(), reviewer.GetProperty("email").GetString(), reviewer.GetProperty("open").GetInt32()));
         Assert.Equal("AWS", detail.GetProperty("systems")[0].GetProperty("name").GetString());
 
+        // The owner has no HR record yet, so nobody could tell which grants are theirs (SR6).
+        using (var unknown = await PostAsync(admin, $"/api/v1/campaigns/{campaign}/activate", new { }))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, unknown.StatusCode);
+            Assert.Equal(1, (await unknown.JsonAsync()).GetProperty("unknownReviewers").GetInt32());
+        }
+        await using (var db = await app.Db.OpenAsAppAsync())
+        {
+            await Sql.ExecAsync(db, "UPDATE users SET no_person = true WHERE id = $1", ownerId);
+        }
+
         using var activated = await PostAsync(admin, $"/api/v1/campaigns/{campaign}/activate", new { });
         Assert.Equal(HttpStatusCode.OK, activated.StatusCode);
         Assert.Equal("active", (await activated.JsonAsync()).GetProperty("status").GetString());
