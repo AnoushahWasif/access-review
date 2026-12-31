@@ -156,7 +156,7 @@ const campaign = {
     status: 200,
     body: [
       { id: 'u1', email: 'admin@example.test', role: 'admin', totpEnabled: true, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false, ssoLinked: false, hasPassword: true },
-      { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: false, ssoLinked: false, hasPassword: true },
+      { id: 'u2', email: 'owner@example.test', role: 'member', totpEnabled: false, disabledAt: null, createdAt: '2026-01-01T00:00:00Z', person: null, noPerson: true, ssoLinked: false, hasPassword: true },
     ],
   },
   'GET /invitations': { status: 200, body: [] },

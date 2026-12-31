@@ -56,8 +56,10 @@ export function ReassignForm({
         <select id={ids.to} value={to} onChange={(e) => setTo(e.target.value)} className="mt-1 block w-full min-h-11 rounded border border-slate-500 p-2">
           <option value="">Choose…</option>
           {candidates.map((u) => (
-            <option key={u.id} value={u.id}>
+            // The server refuses them: nothing could tell which access is their own.
+            <option key={u.id} value={u.id} disabled={!u.noPerson && u.person === null}>
               {u.email}
+              {!u.noPerson && u.person === null && ' (no HR record set)'}
             </option>
           ))}
         </select>

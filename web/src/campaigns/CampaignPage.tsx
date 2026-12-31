@@ -71,7 +71,7 @@ export function CampaignPage() {
         <span className="rounded bg-slate-200 px-2 text-slate-900">{statusLabel[campaign.status]}</span> · due <span className="whitespace-nowrap">{campaign.dueOn}</span> · {progressText(campaign)}
       </p>
       <Snapshot detail={data} />
-      {campaign.status !== 'closed' && <UnknownReviewers detail={data} canFix={canChange(me)} />}
+      {campaign.status !== 'closed' && <UnknownReviewers detail={data} myEmail={me?.email} canFix={canChange(me)} />}
       {canChange(me) && campaign.status === 'draft' && <Activate detail={data} />}
       {canChange(me) && campaign.status === 'active' && <Close detail={data} onClosed={setClosedNote} onHeld={setCloseHeld} />}
       {closeHeld && campaign.status === 'active' && <HeldNote held={closeHeld} />}
@@ -129,23 +129,28 @@ function Snapshot({ detail }: { detail: CampaignDetail }) {
   );
 }
 
-function UnknownReviewers({ detail, canFix }: { detail: CampaignDetail; canFix: boolean }) {
-  const unknown = detail.reviewers.filter((r) => !r.personKnown);
+const unknownReviewers = (detail: CampaignDetail) => detail.reviewers.filter((r) => !r.personKnown);
+
+function UnknownReviewers({ detail, myEmail, canFix }: { detail: CampaignDetail; myEmail?: string; canFix: boolean }) {
+  const unknown = unknownReviewers(detail);
   if (unknown.length === 0) {
     return null;
   }
+  const includesMe = canFix && unknown.some((r) => r.email === myEmail);
   return (
     <div className="mt-4 rounded border border-amber-300 bg-amber-50 p-3">
       <p className="font-medium">These reviewers aren’t linked to an HR record</p>
       <p className="mt-1 text-sm">
         If one of them has access in this campaign, the app can’t tell it’s their own.{' '}
+        {detail.campaign.status === 'draft' && 'The campaign can’t start until each one has a record or is marked as having none. '}
         {canFix ? (
           <>
             Set their HR record on the{' '}
             <Link to="/users" className="text-blue-800 underline">
               Users page
             </Link>
-            .
+            , or move their items to someone else below.
+            {includesMe && ' You can’t set your own record: ask another Admin, or move your items.'}
           </>
         ) : (
           'An Admin can set their HR record.'
@@ -202,7 +207,7 @@ function Activate({ detail }: { detail: CampaignDetail }) {
     <div className="mt-4">
       <button
         type="button"
-        disabled={busy || campaign.snapshotStatus !== 'ready'}
+        disabled={busy || campaign.snapshotStatus !== 'ready' || unknownReviewers(detail).length > 0}
         onClick={() => void onActivate()}
         className="min-h-11 rounded bg-blue-800 px-4 font-medium text-white disabled:opacity-60"
       >
